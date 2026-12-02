@@ -75,7 +75,8 @@
   /** Keterangan / syarat: satu baris = satu butir a. b. c. (penomoran lama "1." / "a." / "-" di awal baris dibuang). */
   function syaratList(v) {
     const lines = String(v.syarat || '').split(/\r?\n/).map(s => s.trim().replace(/^([a-z0-9]{1,2}[.)]|[-•*])\s+/i, '')).filter(Boolean);
-    if (v.berlaku && !lines.some(s => /berlaku/i.test(s))) lines.push(`Penawaran berlaku sampai dengan ${longDate(v.berlaku)}.`);
+    // v0.9.2: masa berlaku tidak lagi ditambahkan di sini (dulu terlewat bila ada kata "berlaku" di keterangan);
+    // sekarang selalu tampil di kepala surat ("Berlaku s/d").
     return lines;
   }
 
@@ -97,7 +98,7 @@
     .pnw td { vertical-align: top; padding: 0; }
     .pnw .hd { margin: 1mm 0 4mm 2mm; }
     .pnw .hd td { padding: .35mm 0; }
-    .pnw .hd .k { width: 20mm; } .pnw .hd .c { width: 4mm; }
+    .pnw .hd .k { width: 22mm; white-space: nowrap; } .pnw .hd .c { width: 4mm; }
     .pnw .hd .gap td { height: 3mm; }
     .pnw .hd .alm { font-size: 9pt; white-space: pre-line; max-width: 95mm; }
     .pnw .open { margin: 0 0 3mm 2mm; }
@@ -183,6 +184,7 @@
         <tr><td class="k">Tanggal</td><td class="c">:</td><td>${e(longDate(v.tanggal))}</td></tr>
         <tr><td class="k">Nomor</td><td class="c">:</td><td>${e(v.no)}</td></tr>
         ${v.perihal ? `<tr><td class="k">Perihal</td><td class="c">:</td><td>${e(v.perihal)}</td></tr>` : ''}
+        ${v.berlaku ? `<tr><td class="k">Berlaku s/d</td><td class="c">:</td><td>${e(longDate(v.berlaku))}</td></tr>` : ''}
         ${v.status === 'Disetujui' ? `<tr><td class="k">Status</td><td class="c">:</td><td><span class="stamp">DISETUJUI · PO ${e(v.noPO)}</span></td></tr>` : ''}
         <tr class="gap"><td colspan="3"></td></tr>
         <tr><td class="k">Kepada</td><td class="c">:</td><td><b>${e(v.pelanggan)}</b>${v.alamatTagih ? `<div class="alm">${e(v.alamatTagih)}</div>` : ''}</td></tr>

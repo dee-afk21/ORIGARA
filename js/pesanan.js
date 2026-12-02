@@ -126,7 +126,7 @@
         <datalist id="dlPnwDesc"></datalist>
         <label class="qr-tog" style="display:inline-flex"><input type="checkbox" id="pTotal" ${cur && cur.tampilTotal ? 'checked' : ''}><span>Tampilkan tabel Sub Total, PPN &amp; Total di surat</span></label>
         <label class="f"><span>Keterangan <small class="hint">— satu baris = satu butir (a., b., c. otomatis)</small></span><textarea class="input" id="pSyarat" rows="6" placeholder="Pengiriman Barang : 3-4 minggu setelah DP kami terima.&#10;Pembayaran : DP 50%, Pelunasan sebelum barang dikirim.&#10;Harga di atas belum termasuk PPN&#10;Harga di atas sudah termasuk biaya pengiriman untuk area JABOTABEK.&#10;Purchase Order (PO) yang telah diterbitkan tidak dapat diubah atau dibatalkan.">${esc(cur ? cur.syarat : '')}</textarea></label>
-        <p class="hint" style="margin-top:-6px">Bila tidak ada butir tentang masa berlaku, baris "Penawaran berlaku sampai dengan …" ditambahkan otomatis dari tanggal "Berlaku sampai".</p>
+        <p class="hint" style="margin-top:-6px">Tanggal "Berlaku sampai" otomatis tercetak di kepala surat (di bawah Perihal), jadi tidak perlu ditulis lagi di Keterangan.</p>
         <label class="f"><span>Kalimat penutup</span><textarea class="input" id="pTutup" rows="2">${esc(cur ? cur.penutup : '')}</textarea></label>
         <label class="f"><span>Catatan tambahan (opsional)</span><textarea class="input" id="pCat" rows="2">${esc(cur ? cur.catatan : '')}</textarea></label>
         <div id="pSigner"></div>`,
