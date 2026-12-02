@@ -67,15 +67,37 @@
   /* =====================================================================
      BUAT / EDIT PENAWARAN
      ===================================================================== */
+  const SPEC_EX = 'Contoh:\nDesain: Coverall Onepiece\nBrand: Maleyo FR\nJenis Kain: 100% Cotton FR 7,5 oz\nWarna: Royal Blue\nBordir:\n- Dada Kiri: Emblem Logo WCP\n- Punggung: Logo WCP\nAksesoris: Zipper Metal #5 Double Head YKK\nKancing Snap Metal Golden Brass';
+  const imgBox = src => src ? `<img src="${esc(src)}" alt="Gambar produk">` : '<span><i class="fa-regular fa-image" style="font-size:22px"></i><br>Belum ada gambar</span>';
+  /** Satu barang = kartu: baris isian (deskripsi … harga) + rincian untuk surat (spesifikasi, catatan harga, gambar). */
   function itemRow(it = {}) {
-    return `<div class="sp-row pnw-row">
-      <input class="input s-desc" list="dlPnwDesc" value="${esc(it.deskripsi)}" placeholder="Deskripsi barang" aria-label="Deskripsi barang">
-      <input class="input s-warna" list="dlWarna" value="${esc(it.warna)}" placeholder="Warna (opsional)" aria-label="Warna" autocomplete="off">
-      <input class="input s-size" list="dlUkuran" value="${esc(it.ukuran)}" placeholder="Ukuran (opsional)" aria-label="Ukuran" autocomplete="off">
-      <input class="input s-qty num" type="text" inputmode="decimal" value="${it.qty != null ? esc(String(it.qty).replace('.', ',')) : ''}" placeholder="Qty" aria-label="Jumlah" autocomplete="off">
-      <select class="input s-unit" aria-label="Satuan">${unitOptions(it.satuan || 'UM.0021')}</select>
-      <div class="rp"><input class="input num s-price" inputmode="decimal" value="${it.harga ? esc(fmtPrice(it.harga)) : ''}" placeholder="Harga" aria-label="Harga satuan"></div>
-      <button type="button" class="btn icon t-bad" data-rowdel aria-label="Hapus baris"><i class="fa-solid fa-trash"></i></button>
+    const hasDet = !!(it.spesifikasi || it.ketHarga || it.gambar);
+    return `<div class="pnw-item" data-img="${esc(it.gambar || '')}">
+      <div class="sp-row pnw-row">
+        <input class="input s-desc" list="dlPnwDesc" value="${esc(it.deskripsi)}" placeholder="Nama produk / deskripsi" aria-label="Deskripsi barang">
+        <input class="input s-warna" list="dlWarna" value="${esc(it.warna)}" placeholder="Warna (opsional)" aria-label="Warna" autocomplete="off">
+        <input class="input s-size" list="dlUkuran" value="${esc(it.ukuran)}" placeholder="Ukuran (opsional)" aria-label="Ukuran" autocomplete="off">
+        <input class="input s-qty num" type="text" inputmode="decimal" value="${it.qty != null ? esc(String(it.qty).replace('.', ',')) : ''}" placeholder="Qty" aria-label="Jumlah" autocomplete="off">
+        <select class="input s-unit" aria-label="Satuan">${unitOptions(it.satuan || 'UM.0021')}</select>
+        <div class="rp"><input class="input num s-price" inputmode="decimal" value="${it.harga ? esc(fmtPrice(it.harga)) : ''}" placeholder="Harga" aria-label="Harga satuan"></div>
+        <button type="button" class="btn icon t-bad" data-rowdel aria-label="Hapus barang"><i class="fa-solid fa-trash"></i></button>
+      </div>
+      <details class="pnw-det" ${hasDet ? 'open' : ''}>
+        <summary>Spesifikasi, gambar &amp; catatan harga <small>(tampil di surat)</small></summary>
+        <div class="det-grid">
+          <div class="col" style="gap:8px">
+            <label class="f"><span>Spesifikasi <small class="hint">— satu baris satu butir "Judul: isi"; awali "-" untuk sub-butir</small></span>
+              <textarea class="input s-spec" rows="7" placeholder="${esc(SPEC_EX)}">${esc(it.spesifikasi || '')}</textarea></label>
+            <label class="f"><span>Catatan harga (opsional)</span><input class="input s-ket" maxlength="200" value="${esc(it.ketHarga || '')}" placeholder="mis. +50.000 untuk size 4L / XXXL ke atas"></label>
+          </div>
+          <div class="col" style="gap:6px">
+            <span class="hint" style="font-weight:700">Gambar produk</span>
+            <div class="pnw-img">${imgBox(it.gambar)}</div>
+            <div class="row" style="gap:6px"><button type="button" class="btn sm block" data-imgpick><i class="fa-solid fa-upload"></i> Pilih</button>
+              <button type="button" class="btn sm icon t-bad" data-imgdel title="Hapus gambar" aria-label="Hapus gambar"><i class="fa-solid fa-xmark"></i></button></div>
+          </div>
+        </div>
+      </details>
     </div>`;
   }
   async function editPNW(no) {
@@ -92,22 +114,29 @@
             `<option value="${esc(c.id)}" ${cur && cur.idPelanggan === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
           <div class="f"><span>Tanggal penawaran *</span>${dateField('pTgl', cur ? dmy(cur.tanggal) : todayDMY())}</div>
           <div class="f"><span>Berlaku sampai</span>${dateField('pBerlaku', cur ? dmy(cur.berlaku) : plusDaysDMY(14))}</div>
-          <label class="f"><span>Perihal</span><input class="input" id="pPerihal" value="${esc(cur ? cur.perihal : '')}" placeholder="mis. Penawaran seragam kerja"></label>
-          <label class="f"><span>Up. (kepada)</span><input class="input" id="pUp" value="${esc(cur ? cur.up : '')}" placeholder="mis. Bp. Andi / Dept. Procurement"></label>
+          <label class="f"><span>Perihal</span><input class="input" id="pPerihal" value="${esc(cur ? cur.perihal : '')}" placeholder="mis. Penawaran Harga - Coverall Maleyo FR"></label>
+          <label class="f"><span>Attn (u.p.)</span><input class="input" id="pUp" value="${esc(cur ? cur.up : '')}" placeholder="mis. Bpk Burhanuddin / Dept. Procurement"></label>
+          <label class="f w2"><span>Kalimat pembuka <small class="hint">(setelah "Dengan hormat,")</small></span><textarea class="input" id="pBuka" rows="2">${esc(cur ? cur.pembuka : '')}</textarea></label>
         </div>
-        <div class="sub-h">Barang & harga <button type="button" class="btn sm dashed" id="pAdd"><i class="fa-solid fa-plus"></i> Tambah baris</button></div>
-        <div class="pnw-head"><div>Deskripsi</div><div>Warna</div><div>Ukuran</div><div>Qty</div><div>Satuan</div><div>Harga satuan</div><div></div></div>
-        <div id="pRows" style="display:grid;gap:8px">${cur ? cur.items.map(itemRow).join('') : itemRow()}</div>
+        <div class="sub-h">Barang & harga <button type="button" class="btn sm dashed" id="pAdd"><i class="fa-solid fa-plus"></i> Tambah barang</button></div>
+        <div class="pnw-head" style="padding:0 11px"><div>Nama produk</div><div>Warna</div><div>Ukuran</div><div>Qty</div><div>Satuan</div><div>Harga satuan</div><div></div></div>
+        <div id="pRows" style="display:grid;gap:10px">${cur ? cur.items.map(itemRow).join('') : itemRow()}</div>
         <p class="hint" id="pSum"></p>
+        <input type="file" id="pImgFile" accept="image/png,image/jpeg,image/webp" hidden>
         <datalist id="dlPnwDesc"></datalist>
-        <label class="f"><span>Syarat &amp; ketentuan</span><textarea class="input" id="pSyarat" rows="4" placeholder="mis. Harga belum termasuk ongkir. Pembayaran DP 50%, pelunasan sebelum kirim. Waktu produksi 14 hari kerja.">${esc(cur ? cur.syarat : '')}</textarea></label>
-        <label class="f"><span>Catatan (opsional)</span><textarea class="input" id="pCat" rows="2">${esc(cur ? cur.catatan : '')}</textarea></label>`,
+        <label class="qr-tog" style="display:inline-flex"><input type="checkbox" id="pTotal" ${cur && cur.tampilTotal ? 'checked' : ''}><span>Tampilkan tabel Sub Total, PPN &amp; Total di surat</span></label>
+        <label class="f"><span>Keterangan <small class="hint">— satu baris = satu butir (a., b., c. otomatis)</small></span><textarea class="input" id="pSyarat" rows="6" placeholder="Pengiriman Barang : 3-4 minggu setelah DP kami terima.&#10;Pembayaran : DP 50%, Pelunasan sebelum barang dikirim.&#10;Harga di atas belum termasuk PPN&#10;Harga di atas sudah termasuk biaya pengiriman untuk area JABOTABEK.&#10;Purchase Order (PO) yang telah diterbitkan tidak dapat diubah atau dibatalkan.">${esc(cur ? cur.syarat : '')}</textarea></label>
+        <p class="hint" style="margin-top:-6px">Bila tidak ada butir tentang masa berlaku, baris "Penawaran berlaku sampai dengan …" ditambahkan otomatis dari tanggal "Berlaku sampai".</p>
+        <label class="f"><span>Kalimat penutup</span><textarea class="input" id="pTutup" rows="2">${esc(cur ? cur.penutup : '')}</textarea></label>
+        <label class="f"><span>Catatan tambahan (opsional)</span><textarea class="input" id="pCat" rows="2">${esc(cur ? cur.catatan : '')}</textarea></label>
+        <div id="pSigner"></div>`,
       onOpen: d => {
         const box = $('#pRows', d);
+        let imgItem = null;
         const sum = () => {
           let q = 0, sub = 0;
           $$('.pnw-row', d).forEach(r => { const n = parseQty($('.s-qty', r).value) || 0, h = parsePrice($('.s-price', r).value); q += n; sub += Number.isFinite(h) ? Math.round(n * h * 100) / 100 : 0; });
-          $('#pSum', d).textContent = `${$$('.pnw-row', d).length} baris · ${qtyText(q)} qty · subtotal ${rupiah(sub)} (PPN dihitung otomatis di dokumen)`;
+          $('#pSum', d).textContent = `${$$('.pnw-row', d).length} barang · ${qtyText(q)} qty · subtotal ${rupiah(sub)} (PPN dihitung otomatis)`;
         };
         const loadPrep = async id => {
           prep = null; if (!id) return;
@@ -115,15 +144,38 @@
           $('#dlPnwDesc', d).innerHTML = prep.deskripsi.map(x => `<option value="${esc(x)}"></option>`).join('');
           if (!no && !$('#pUp', d).value) $('#pUp', d).value = prep.pelanggan.up || '';
           if (!$('#pSyarat', d).value) $('#pSyarat', d).value = prep.syarat || '';
+          if (!$('#pBuka', d).value) $('#pBuka', d).value = prep.pembuka || '';
+          if (!$('#pTutup', d).value) $('#pTutup', d).value = prep.penutup || '';
+          const s = prep.penandatangan || {};
+          if (!no) $('#pSigner', d).innerHTML = `<div class="signer"><i class="fa-solid fa-signature" style="font-size:20px;color:var(--brand)"></i>
+            <div style="flex:1;min-width:0">Ditandatangani: <b>${esc(s.nama || '(nama belum diisi)')}</b>${s.jabatan ? ' · ' + esc(s.jabatan) : ''}${s.telepon ? ' · ' + esc(s.telepon) : ''}
+            <br><small class="hint">${s.sumber === 'user'
+              ? (s.adaTtd ? 'Tanda tangan Anda sendiri.' : '<b style="color:var(--warn)">Anda belum mengunggah tanda tangan.</b> Tekan tombol akun / Keluar (pojok kanan atas) → "Tanda tangan &amp; jabatan saya".')
+              : 'Penandatangan perusahaan (Pengaturan → Rekening & TTD).'} Dokumen juga diberi QR verifikasi keaslian.</small></div></div>`;
         };
         $('#pCust', d).onchange = e => loadPrep(e.target.value);
         if (cur) loadPrep(cur.idPelanggan);
         $('#pAdd', d).onclick = () => {
-          const last = $('.pnw-row:last-child', box);
+          const items = $$('.pnw-item', box), last = items[items.length - 1];
           box.insertAdjacentHTML('beforeend', itemRow(last ? { deskripsi: $('.s-desc', last).value, warna: $('.s-warna', last).value, satuan: $('.s-unit', last).value, harga: parsePrice($('.s-price', last).value) || '' } : {}));
-          $('.pnw-row:last-child .s-size', box).focus(); sum();
+          const nw = $$('.pnw-item', box); $('.s-size', nw[nw.length - 1]).focus(); sum();
         };
-        box.addEventListener('click', e => { const b = e.target.closest('[data-rowdel]'); if (b && $$('.pnw-row', box).length > 1) { b.closest('.pnw-row').remove(); sum(); } });
+        box.addEventListener('click', e => {
+          const it = e.target.closest('.pnw-item'); if (!it) return;
+          if (e.target.closest('[data-rowdel]') && $$('.pnw-item', box).length > 1) { it.remove(); sum(); }
+          else if (e.target.closest('[data-imgpick]')) { imgItem = it; $('#pImgFile', d).click(); }
+          else if (e.target.closest('[data-imgdel]')) { it.dataset.img = ''; $('.pnw-img', it).innerHTML = imgBox(''); }
+        });
+        $('#pImgFile', d).onchange = async e => {
+          const f = e.target.files[0], it = imgItem; e.target.value = ''; imgItem = null;
+          if (!f || !it) return;
+          try {
+            let data = await window.coaShrinkImage(f, 800, 'image/jpeg', .85);
+            if (data.length > 480000) data = await window.coaShrinkImage(f, 560, 'image/jpeg', .78);
+            if (data.length > 480000) throw new Error('Gambar terlalu besar. Pakai gambar yang lebih sederhana.');
+            it.dataset.img = data; $('.pnw-img', it).innerHTML = imgBox(data);
+          } catch (x) { toast(x.message, 'bad'); }
+        };
         box.addEventListener('input', sum); sum();
       },
       collect: d => {
@@ -132,16 +184,18 @@
         const v = k => $('#' + k, d).value.trim();
         if (!validDMY(v('pTgl'))) throw new Error('Tanggal penawaran tidak valid. Format: DD/MM/YYYY.');
         if (v('pBerlaku') && !validDMY(v('pBerlaku'))) throw new Error('Tanggal berlaku tidak valid. Format: DD/MM/YYYY.');
-        const items = $$('.pnw-row', d).map((r, i) => {
+        const items = $$('.pnw-item', d).map((r, i) => {
           const w = $('.s-warna', r).value.trim(), z = $('.s-size', r).value.trim(), q = parseQty($('.s-qty', r).value);
           const it = { deskripsi: $('.s-desc', r).value.trim(), idWarna: w ? idOf('warna', w) : '', idUkuran: z ? idOf('ukuran', z) : '',
-                       qtyTarget: Number.isFinite(q) ? String(q) : '', satuan: $('.s-unit', r).value, harga: parsePrice($('.s-price', r).value) };
+                       qtyTarget: Number.isFinite(q) ? String(q) : '', satuan: $('.s-unit', r).value, harga: parsePrice($('.s-price', r).value),
+                       spesifikasi: $('.s-spec', r).value.replace(/\s+$/, ''), ketHarga: $('.s-ket', r).value.trim(), gambar: r.dataset.img || '' };
           if (!it.deskripsi) throw new Error(`Isi deskripsi barang baris ke-${i + 1}.`);
           if (!Number.isFinite(q) || q <= 0) { $('.s-qty', r).classList.add('invalid'); throw new Error(`Isi jumlah barang baris ke-${i + 1} (boleh desimal, maks. 2 angka di belakang koma).`); }
           if (!Number.isFinite(it.harga) || it.harga <= 0) { $('.s-price', r).classList.add('invalid'); throw new Error(`Isi harga barang baris ke-${i + 1}.`); }
           return it;
         });
-        return { no: no || '', idPelanggan: id, tanggal: v('pTgl'), berlaku: v('pBerlaku'), perihal: v('pPerihal'), up: v('pUp'), syarat: v('pSyarat'), catatan: v('pCat'), items };
+        return { no: no || '', idPelanggan: id, tanggal: v('pTgl'), berlaku: v('pBerlaku'), perihal: v('pPerihal'), up: v('pUp'), syarat: v('pSyarat'), catatan: v('pCat'),
+                 pembuka: v('pBuka'), penutup: v('pTutup'), tampilTotal: $('#pTotal', d).checked, items };
       },
       action: data => api('savePNW', data)
     });
@@ -235,7 +289,7 @@
     let w = null;
     try { w = window.open('', '_blank'); } catch (e) { w = null; }
     if (w) w.document.write('<p style="font:16px Arial;padding:24px">Menyiapkan dokumen…</p>');
-    try { COA_PNW.print(await api('getPNW', no), w); }
+    try { await COA_PNW.print(await api('getPNW', no), w); }
     catch (e) { if (w) w.close(); if (e.code !== 'AUTH') toast(e.message, 'bad'); }
   }
 

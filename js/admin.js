@@ -507,9 +507,11 @@
           ${field('bSwift', 'Swift code', b.swift)}
           ${field('bEmail', 'Email bukti transfer', b.emailBukti)}
         </div>
-        <h2 style="margin-top:22px">Penandatangan</h2><p class="muted" style="font-size:13px;margin-bottom:14px">Nama & jabatan di bawah tanda tangan invoice dan sertifikat.</p><div class="f2">
+        <h2 style="margin-top:22px">Penandatangan</h2><p class="muted" style="font-size:13px;margin-bottom:14px">Nama & jabatan di bawah tanda tangan invoice, sertifikat, dan Surat Penawaran yang dibuat Admin.
+          User lain menandatangani penawarannya sendiri (menu akun → "Tanda tangan &amp; jabatan saya").</p><div class="f2">
           ${field('tNama', 'Nama', t.nama)}
           ${field('tJabatan', 'Jabatan', t.jabatan)}
+          ${field('tTelp', 'Telepon (opsional, tampil di Surat Penawaran)', t.telepon)}
         </div>${saveBtn('sSaveBank')}</div>`;
     } else if (ui.setTab === 'gambar') {
       html = `<div class="imgs">${Object.keys(IMG).map(k => `
@@ -581,7 +583,7 @@
     return r;
   }
   /** Perkecil gambar di HP/PC sebelum dikirim, supaya database tetap ringan. */
-  function shrinkImage(file, max, type) {
+  function shrinkImage(file, max, type, quality) {
     return new Promise((ok, no) => {
       const img = new Image();
       img.onload = () => {
@@ -592,12 +594,13 @@
         if (type === 'image/jpeg') { cx.fillStyle = '#fff'; cx.fillRect(0, 0, cv.width, cv.height); }
         cx.drawImage(img, 0, 0, cv.width, cv.height);
         URL.revokeObjectURL(img.src);
-        ok(cv.toDataURL(type, .88));
+        ok(cv.toDataURL(type, quality || .88));
       };
       img.onerror = () => no(new Error('File ini bukan gambar yang bisa dibaca.'));
       img.src = URL.createObjectURL(file);
     });
   }
+  window.coaShrinkImage = shrinkImage;   // v0.9.0: dipakai juga untuk gambar produk penawaran & tanda tangan user
   let imgTarget = null;
   async function uploadImage(file) {
     const key = imgTarget; imgTarget = null;
@@ -722,7 +725,7 @@
       }
       if (t.closest('#sSaveBank')) {
         const btn = t.closest('button');
-        const ttd = { nama: val(document, 'tNama'), jabatan: val(document, 'tJabatan') };
+        const ttd = Object.assign({}, s.ttd, { nama: val(document, 'tNama'), jabatan: val(document, 'tJabatan'), telepon: val(document, 'tTelp') });
         const ok = await saveSetting(btn, 'bank', Object.assign({}, s.bank, {
           bank: val(document, 'bBank'), cabang: val(document, 'bCabang'), norek: val(document, 'bNorek'), atasNama: val(document, 'bAtas'),
           swift: val(document, 'bSwift'), emailBukti: val(document, 'bEmail')
