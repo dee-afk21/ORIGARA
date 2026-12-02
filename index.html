@@ -711,6 +711,23 @@
     @media (max-width: 980px) { .pnw-head { display: none; }
       .pnw-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
       .pnw-row .s-desc { grid-column: 1 / -1; } .pnw-row .rp { grid-column: span 2; } .pnw-row > .btn { justify-self: end; } }
+    /* v0.9.0: tiap barang penawaran jadi kartu (baris isian + rincian surat: spesifikasi, catatan harga, gambar) */
+    .pnw-item { display: grid; gap: 8px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); }
+    .pnw-item .pnw-row { padding: 0; border: 0; background: none; }
+    .pnw-det > summary { cursor: pointer; font-size: 13px; font-weight: 700; color: var(--brand); list-style: none; display: flex; gap: 8px; align-items: center; }
+    .pnw-det > summary::-webkit-details-marker { display: none; }
+    .pnw-det > summary::before { content: '\25B8'; transition: transform .2s; }
+    .pnw-det[open] > summary::before { transform: rotate(90deg); }
+    .pnw-det > summary small { font-weight: 600; color: var(--ink-3); }
+    .det-grid { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 10px; margin-top: 8px; }
+    .det-grid textarea { font-family: inherit; min-height: 150px; }
+    .pnw-img { border: 1.5px dashed var(--line); border-radius: 10px; min-height: 130px; display: grid; place-items: center; overflow: hidden; background: var(--surface); text-align: center; color: var(--ink-3); font-size: 12.5px; padding: 6px; }
+    .pnw-img img { max-width: 100%; max-height: 170px; object-fit: contain; display: block; }
+    .signer { display: flex; gap: 10px; align-items: center; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface-2); font-size: 13.5px; }
+    .signer img { height: 38px; max-width: 110px; object-fit: contain; background: #fff; border-radius: 6px; }
+    .ttd-prev { border: 1.5px dashed var(--line); border-radius: 12px; min-height: 120px; display: grid; place-items: center; background: #fff; padding: 8px; }
+    .ttd-prev img { max-height: 110px; max-width: 100%; object-fit: contain; }
+    @media (max-width: 640px) { .det-grid { grid-template-columns: minmax(0, 1fr); } }
     .dn-edited { font-size: 11.5px; color: var(--ink-3); }
     .card { transition: box-shadow .25s var(--ease), border-color .25s; }
     .card:has(.input:focus) { border-color: color-mix(in srgb, var(--brand) 35%, var(--line)); }
@@ -1051,7 +1068,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.8.5';
+const APP_VERSION = '0.9.0';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1361,11 +1378,14 @@ function endSession() {
 }
 async function logout() {
   const u = state.user;
-  let wantPw = false;
+  let want = '';
   const yes = await modal({ title: 'Keluar dari aplikasi?', text: `${u.name} · ${u.idPelanggan ? u.pelanggan : u.role} · versi ${APP_VERSION}`, icon: 'fa-right-from-bracket', confirmText: 'Keluar',
-    html: DEMO && !UJI ? '' : '<button type="button" class="btn block" data-pw><i class="fa-solid fa-key"></i> Ganti password saya</button>',
-    onOpen: (d, finish) => { const b = $('[data-pw]', d); if (b) b.onclick = () => { wantPw = true; finish(null); }; } });
-  if (wantPw) return changePassword();
+    html: DEMO && !UJI ? '' : `<div class="col" style="gap:8px">
+      ${u.idPelanggan ? '' : '<button type="button" class="btn block" data-go="ttd"><i class="fa-solid fa-signature"></i> Tanda tangan &amp; jabatan saya</button>'}
+      <button type="button" class="btn block" data-go="pw"><i class="fa-solid fa-key"></i> Ganti password saya</button></div>`,
+    onOpen: (d, finish) => { $$('[data-go]', d).forEach(b => { b.onclick = () => { want = b.dataset.go; finish(null); }; }); } });
+  if (want === 'pw') return changePassword();
+  if (want === 'ttd') return mySignature();
   if (!yes) return;
   const token = state.token;
   api('logout', token).catch(() => {});
@@ -1386,6 +1406,50 @@ async function changePassword() {
       return [o, n];
     },
     action: v => api('changePassword', v[0], v[1])
+  });
+  if (res) toast(res.message, 'ok');
+}
+
+/* v0.9.0: tanda tangan, jabatan & telepon milik user sendiri. Dipakai di Surat Penawaran yang dibuat user selain Admin
+   (Admin memakai penandatangan perusahaan dari Pengaturan → Rekening & TTD). */
+async function mySignature() {
+  const p = await run(null, () => api('myProfile'));
+  if (!p) return;
+  let img = p.ttd || '';
+  const prev = () => img ? `<img src="${esc(img)}" alt="Tanda tangan">` : '<span class="hint"><i class="fa-solid fa-signature"></i> Belum ada tanda tangan</span>';
+  const res = await modal({
+    title: 'Tanda tangan & jabatan saya', icon: 'fa-signature', confirmText: 'Simpan', wide: true,
+    text: p.admin ? 'Anda Admin: Surat Penawaran buatan Admin memakai penandatangan perusahaan (Pengaturan → Rekening & TTD). Data di bawah dipakai bila role Anda bukan Admin.'
+                  : 'Dipakai di Surat Penawaran yang Anda buat: nama, jabatan, telepon, dan gambar tanda tangan.',
+    html: `<div class="f2">
+        <label class="f w2"><span>Nama (dari data user)</span><input class="input" value="${esc(p.nama || p.username)}" disabled></label>
+        <label class="f"><span>Jabatan *</span><input class="input" id="myJab" maxlength="80" value="${esc(p.jabatan)}" placeholder="mis. Sales Manager"></label>
+        <label class="f"><span>Telepon (opsional)</span><input class="input" id="myTelp" maxlength="40" inputmode="tel" value="${esc(p.telepon)}" placeholder="mis. 0812xxxxxxx"></label>
+      </div>
+      <div class="f"><span>Gambar tanda tangan</span><div class="ttd-prev" id="myPrev">${prev()}</div></div>
+      <div class="row" style="gap:8px"><button type="button" class="btn block" id="myPick"><i class="fa-solid fa-upload"></i> Unggah tanda tangan</button>
+        <button type="button" class="btn t-bad" id="myDel" title="Hapus tanda tangan" aria-label="Hapus tanda tangan"><i class="fa-solid fa-trash"></i></button></div>
+      <p class="hint">Tanda tangani kertas putih polos dengan pulpen tinta gelap, foto/scan, lalu unggah (PNG berlatar transparan lebih rapi). Bila kosong, tempat tanda tangan dibiarkan kosong.</p>
+      <input type="file" id="myFile" accept="image/png,image/jpeg,image/webp" hidden>`,
+    onOpen: d => {
+      $('#myPick', d).onclick = () => $('#myFile', d).click();
+      $('#myDel', d).onclick = () => { img = ''; $('#myPrev', d).innerHTML = prev(); };
+      $('#myFile', d).onchange = async e => {
+        const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+        try {
+          if (typeof window.coaShrinkImage !== 'function') throw new Error('Pengolah gambar belum termuat. Muat ulang aplikasi.');
+          const data = await window.coaShrinkImage(f, 600, /png|webp/.test(f.type) ? 'image/png' : 'image/jpeg', .9);
+          if (data.length > 680000) throw new Error('Gambar tanda tangan terlalu besar. Potong bagian kosongnya lalu coba lagi.');
+          img = data; $('#myPrev', d).innerHTML = prev();
+        } catch (x) { toast(x.message, 'bad'); }
+      };
+    },
+    collect: d => {
+      const jab = $('#myJab', d).value.trim();
+      if (!jab && !p.admin) { $('#myJab', d).classList.add('invalid'); throw new Error('Isi jabatan Anda.'); }
+      return { jabatan: jab, telepon: $('#myTelp', d).value.trim(), ttd: img };
+    },
+    action: v => api('saveProfile', v)
   });
   if (res) toast(res.message, 'ok');
 }

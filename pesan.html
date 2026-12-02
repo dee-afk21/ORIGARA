@@ -182,7 +182,7 @@
     try { w = window.open('', '_blank'); } catch (x) { w = null; }
     if (w) w.document.write('<p style="font:16px Arial;padding:24px">Menyiapkan dokumen…</p>');
     btn.disabled = true;
-    try { COA_PNW.print(await api('linkPNW', no), w); }
+    try { await COA_PNW.print(await api('linkPNW', no), w); }
     catch (x) { if (w) w.close(); alert(x.message); }
     finally { btn.disabled = false; }
   }
