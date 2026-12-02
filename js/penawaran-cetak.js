@@ -62,10 +62,15 @@
     if (!L.length) return '';
     const plain = L.every(x => !x.label && !x.subs.length);
     if (plain) return L.map(x => [x.value].concat(x.extra).map(v => `<div>${e(v)}</div>`).join('')).join('');
-    return `<table class="sp">${L.map((x, i) => `<tr><td class="n">${abc(i)}.</td><td class="lb">${e(x.label)}</td><td class="c">${x.label ? ':' : ''}</td><td>
-        ${x.value ? `<div>${e(x.value)}</div>` : ''}${x.extra.map(v => `<div>${e(v)}</div>`).join('')}
-        ${x.subs.length ? `<table class="sp2">${x.subs.map((s, j) => `<tr><td class="n">${ROMAN[j] || j + 1}.</td><td class="lb">${e(s.label)}</td><td class="c">${s.label ? ':' : ''}</td><td>${e(s.value).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>` : ''}
-      </td></tr>`).join('')}</table>`;
+    // v0.9.1: huruf a. b. c. hanya untuk butir yang punya judul ("Judul: isi"). Baris tanpa judul ditulis apa adanya
+    // (tanpa huruf, tanpa kolom judul kosong), sub-butirnya tetap i. ii. iii. tepat di bawahnya.
+    const body = x => `${x.value ? `<div>${e(x.value)}</div>` : ''}${x.extra.map(v => `<div>${e(v)}</div>`).join('')}
+        ${x.subs.length ? `<table class="sp2">${x.subs.map((s, j) => `<tr><td class="n">${ROMAN[j] || j + 1}.</td>${s.label
+          ? `<td class="lb">${e(s.label)}</td><td class="c">:</td><td>` : '<td colspan="3">'}${e(s.value).replace(/\n/g, '<br>')}</td></tr>`).join('')}</table>` : ''}`;
+    let k = 0;
+    return `<table class="sp">${L.map(x => x.label
+      ? `<tr><td class="n">${abc(k++)}.</td><td class="lb">${e(x.label)}</td><td class="c">:</td><td>${body(x)}</td></tr>`
+      : `<tr><td colspan="4">${body(x)}</td></tr>`).join('')}</table>`;
   }
   /** Keterangan / syarat: satu baris = satu butir a. b. c. (penomoran lama "1." / "a." / "-" di awal baris dibuang). */
   function syaratList(v) {

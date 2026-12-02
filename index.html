@@ -1068,7 +1068,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.9.0';
+const APP_VERSION = '0.9.1';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1381,9 +1381,9 @@ async function logout() {
   let want = '';
   const yes = await modal({ title: 'Keluar dari aplikasi?', text: `${u.name} · ${u.idPelanggan ? u.pelanggan : u.role} · versi ${APP_VERSION}`, icon: 'fa-right-from-bracket', confirmText: 'Keluar',
     html: DEMO && !UJI ? '' : `<div class="col" style="gap:8px">
-      ${u.idPelanggan ? '' : '<button type="button" class="btn block" data-go="ttd"><i class="fa-solid fa-signature"></i> Tanda tangan &amp; jabatan saya</button>'}
-      <button type="button" class="btn block" data-go="pw"><i class="fa-solid fa-key"></i> Ganti password saya</button></div>`,
-    onOpen: (d, finish) => { $$('[data-go]', d).forEach(b => { b.onclick = () => { want = b.dataset.go; finish(null); }; }); } });
+      ${u.idPelanggan ? '' : '<button type="button" class="btn block" data-acct="ttd"><i class="fa-solid fa-signature"></i> Tanda tangan &amp; jabatan saya</button>'}
+      <button type="button" class="btn block" data-acct="pw"><i class="fa-solid fa-key"></i> Ganti password saya</button></div>`,
+    onOpen: (d, finish) => { $$('[data-acct]', d).forEach(b => { b.onclick = () => { want = b.dataset.acct; finish(null); }; }); } });
   if (want === 'pw') return changePassword();
   if (want === 'ttd') return mySignature();
   if (!yes) return;
@@ -1517,7 +1517,7 @@ function openMenu() {
     }).join('')}</div>`,
     onOpen: (d, finish) => $$('[data-menu-go]', d).forEach(b => b.onclick = () => {
       finish(null);
-      if (b.dataset.menuGo === 'form' && state.formMode === 'edit') resetForm();
+      if (b.dataset.menuGo === 'form' && state.formMode !== 'new') resetForm();
       go(b.dataset.menuGo);
     })
   });
@@ -1527,6 +1527,8 @@ function go(id) {
   let page = myPages().find(p => p.id === id);
   // Edit PO memakai halaman form; cukup punya izin "Mengubah PO".
   if (!page && id === 'form' && state.formMode === 'edit' && can('po.ubah')) page = PAGES.find(p => p.id === 'form');
+  // v0.9.1: penawaran disetujui klien -> rincian PO diisi di form PO; cukup punya izin "Surat Penawaran".
+  if (!page && id === 'form' && state.formMode === 'pnw' && can('pnw.kelola')) page = PAGES.find(p => p.id === 'form');
   page = page || myPages()[0];
   if (!page) { // role tanpa hak akses apa pun
     $$('.page').forEach(s => s.hidden = true);
@@ -1537,7 +1539,8 @@ function go(id) {
   const changed = state.page !== page.id;
   state.page = page.id; store.set('coa_page', page.id);
   $$('.page').forEach(s => s.hidden = s.id !== 'page-' + page.id);
-  const navId = page.id === 'form' && state.formMode === 'edit' ? 'po' : page.id; // saat edit, menu aktif tetap "Daftar PO"
+  // saat edit, menu aktif tetap "Daftar PO"; saat membuat PO dari penawaran, menu aktif "Penawaran"
+  const navId = page.id === 'form' && state.formMode === 'edit' ? 'po' : page.id === 'form' && state.formMode === 'pnw' ? 'pnw' : page.id;
   $$('[data-go]').forEach(b => b.classList.toggle('on', b.dataset.go === navId));
   $$('#nav .nav-grp').forEach(g => g.classList.toggle('cur', !!$(`[data-go="${navId}"]`, g)));
   const activeNav = $(`#nav [data-go="${navId}"]`);
@@ -1554,7 +1557,11 @@ function go(id) {
   window.scrollTo(0, 0);
   if (page.id === 'po') loadPOList();
   if (page.id === 'users') loadUsers();
-  if (page.id === 'form') { if (state.formMode === 'edit') setTitle('Edit Master PO', 'Ubah header, tambah item, atau sesuaikan QTY target.'); else if (!$('#formItems').children.length) resetForm(); }
+  if (page.id === 'form') {
+    if (state.formMode === 'edit') setTitle('Edit Master PO', 'Ubah header, tambah item, atau sesuaikan QTY target.');
+    else if (state.formMode === 'pnw') setTitle('PO dari Penawaran', 'Klien setuju tanpa menerbitkan PO: isi rincian ukuran / warna / jumlah yang dipesan.', 'Pesanan');
+    else if (!$('#formItems').children.length) resetForm();
+  }
   if (page.id === 'scan') focusScan();
   if (page.id === 'check') focusCheck();
   if (PAGE_HOOKS[page.id]) PAGE_HOOKS[page.id]();
@@ -2198,10 +2205,41 @@ function updateFormTotal() {
     total += q; nilai += Math.round(q * h * 100) / 100;
     $('.amt', r).innerHTML = q && h ? `${qtyText(q)} ${esc(unitName($('.i-unit', r).value))} × ${fmtPrice(h)}<b>${rupiah(q * h)}</b>` : '';
   });
-  $('#formTotal').textContent = `${rows.length} baris · ${qtyText(total)} ${formJenis() === 'PRODUKSI' ? 'pcs' : 'qty'}` + (nilai ? ` · ${rupiah(nilai)}` : '');
+  $('#formTotal').textContent = `${rows.length} baris · ${qtyText(total)} ${formJenis() === 'PRODUKSI' ? 'pcs' : 'qty'}` + (nilai ? ` · ${rupiah(nilai)}` : '')
+    + (state.formMode === 'pnw' && state.formPNW ? ` · estimasi penawaran ${qtyText(state.formPNW.estimasi)}` : '');
 }
+/* v0.9.1: klien setuju penawaran TANPA menerbitkan PO. Penawaran biasanya baru berisi estimasi jumlah (ukuran belum tahu),
+   jadi rincian pesanan (warna / ukuran / jumlah per ukuran, harga per ukuran) diisi di form PO ini, lalu disimpan sebagai PO
+   bernomor = nomor penawaran sekaligus menandai penawaran "Disetujui". r = data getPNW. */
+function startFromPNW(r) {
+  const v = r.pnw;
+  resetForm();
+  state.formMode = 'pnw';
+  state.formPNW = { no: v.no, estimasi: v.items.reduce((a, i) => a + Number(i.qty || 0), 0) };
+  $('#fNoPO').value = v.no;
+  $('#fPelanggan').value = nameOf('pelanggan', v.idPelanggan) || v.pelanggan; $('#fPelanggan').readOnly = true;
+  $('#fTglPO').value = todayDMY();
+  $('#fTglProd').value = todayDMY();
+  $('#formTitle').textContent = `PO dari ${v.no}`;
+  $('#formSub').innerHTML = `<b>${esc(v.pelanggan)}</b> menyetujui penawaran tanpa menerbitkan PO. Isi <b>rincian pesanan</b>: warna, ukuran, dan jumlah per ukuran
+    (tekan <b>Tambah baris</b> untuk ukuran lain — deskripsi &amp; harga ikut tersalin). Harga bisa disesuaikan per ukuran.
+    <div class="note" style="margin-top:8px"><b>Isi penawaran (estimasi):</b>${v.items.map(i => `<br>• ${esc([i.deskripsi, i.warna, i.ukuran].filter(Boolean).join(', '))}
+      — ${qtyText(i.qty)} ${esc(unitName(i.satuan))} × ${rupiah(i.harga)}${i.ketHarga ? ` <i>(${esc(i.ketHarga)})</i>` : ''}`).join('')}</div>`;
+  $('#formSubmit span').textContent = 'Simpan PO & tandai penawaran disetujui';
+  $('#btnCancelEdit').innerHTML = '<i class="fa-solid fa-xmark"></i> Batal';
+  $('#btnCancelEdit').hidden = false;
+  $('#formItems').innerHTML = '';
+  setFormJenis(v.items.some(i => !Number.isInteger(Number(i.qty))) ? 'TANPA_QR' : 'PRODUKSI');
+  v.items.forEach(i => addItemRow({ deskripsi: i.deskripsi, warna: i.warna || '', ukuran: i.ukuran || '', qtyTarget: i.qty, satuan: i.satuan, harga: i.harga }));
+  if (v.kedaluwarsa) toast('Penawaran ini sudah lewat masa berlaku. Pastikan harga masih sesuai.', 'info');
+  go('form');
+}
+window.COA_PO_FROM_PNW = startFromPNW;
 function resetForm() {
   state.formMode = 'new';
+  state.formPNW = null;
+  $('#fPelanggan').readOnly = false;
+  $('#btnCancelEdit').innerHTML = '<i class="fa-solid fa-xmark"></i> Batal edit';
   $('#poForm').reset();
   $$('#poForm .invalid').forEach(el => el.classList.remove('invalid'));
   $('#fNoPO').readOnly = false;
@@ -2279,6 +2317,15 @@ async function submitForm(e) {
   let payload;
   try { payload = collectForm(); } catch (err) { return toast(err.message, 'bad'); }
   const editing = state.formMode === 'edit';
+  if (state.formMode === 'pnw' && state.formPNW) {   // v0.9.1: PO dari penawaran yang disetujui klien
+    const noPNW = state.formPNW.no;
+    const res = await run($('#formSubmit'), () => api('approvePNW', Object.assign({ no: noPNW }, payload)));
+    if (!res) return;
+    toast(res.message, 'ok');
+    resetForm();
+    if (res.activePO) { state.activePO = res.activePO; renderPOSelect(); }
+    return go('pnw');
+  }
   const res = await run($('#formSubmit'), () => api(editing ? 'updatePO' : 'savePO', payload));
   if (!res) return;
   toast(res.message, 'ok');
@@ -2464,7 +2511,7 @@ function bind() {
   document.addEventListener('click', e => {
     const t = e.target;
     let el;
-    if ((el = t.closest('[data-go]'))) { if (el.dataset.go === 'form' && state.formMode === 'edit') resetForm(); return go(el.dataset.go); }
+    if ((el = t.closest('[data-go]'))) { if (el.dataset.go === 'form' && state.formMode !== 'new') resetForm(); return go(el.dataset.go); }
     if (t.closest('[data-menu]')) return openMenu();
     if (t.closest('[data-rail]')) return toggleRail();
     if (t.closest('[data-theme-toggle]')) return applyTheme(document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark');
@@ -2506,7 +2553,7 @@ function bind() {
   // Form PO
   $('#poForm').onsubmit = submitForm;
   $('#btnAddItem').onclick = () => addItemRow(null, true);
-  $('#btnCancelEdit').onclick = () => { resetForm(); go('po'); };
+  $('#btnCancelEdit').onclick = () => { const back = state.formMode === 'pnw' ? 'pnw' : 'po'; resetForm(); go(back); };
   $('#formItems').addEventListener('input', e => {
     const el = e.target, row = el.closest('.irow');
     el.classList.remove('invalid');

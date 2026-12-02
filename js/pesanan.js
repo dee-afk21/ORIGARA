@@ -214,57 +214,15 @@
   /* =====================================================================
      STATUS: DISETUJUI (JADI PO) / DITOLAK / BATAL / BUKA LAGI
      ===================================================================== */
-  async function approve(no) {
-    const s = (ui.list || []).find(x => x.no === no); if (!s) return;
-    // Bisa di-scan QR? Perlu warna + ukuran dan jumlah bulat.
-    const qrOK = i => !!(i.idWarna && i.idUkuran) && Number.isInteger(Number(i.qty));
-    const defJenis = s.items.every(qrOK) ? 'PRODUKSI' : s.items.some(qrOK) ? 'CAMPUR' : 'TANPA_QR';
-    const seg = (j, icon, label, sub) => `<button type="button" data-jenis="${j}" class="${j === defJenis ? 'on' : ''}"><i class="fa-solid ${icon}"></i><b>${label}</b><small>${sub}</small></button>`;
-    const res = await modal({
-      title: `Klien menyetujui ${no}?`, text: `${s.pelanggan} · total ${rupiah(s.total)}`, icon: 'fa-handshake', tone: 'ok', wide: true,
-      confirmText: 'Setujui & buat PO',
-      html: `
-        ${s.kedaluwarsa ? '<div class="note">Penawaran ini sudah lewat masa berlaku. Pastikan harga masih sesuai.</div>' : ''}
-        <div class="f"><span>Jenis PO *</span><div class="jenis-seg" id="aJenis">
-          ${seg('PRODUKSI', 'fa-qrcode', 'Produksi', 'Semua di-scan QR')}${seg('TANPA_QR', 'fa-boxes-stacked', 'Tanpa QR', 'Bahan baku / trading')}${seg('CAMPUR', 'fa-layer-group', 'Campur', 'Pilih per barang')}
-        </div></div>
-        <div class="f2">
-          <label class="f"><span>Nomor PO</span><input class="input mono" id="aPO" value="${esc(no)}"></label>
-          <div class="f"><span>Tanggal PO (tanggal klien setuju) *</span>${dateField('aTgl', todayDMY())}</div>
-          <label class="f a-qr"><span>MOP *</span><input class="input" id="aMOP" placeholder="mis. MCTG/26/13048"></label>
-          <div class="f a-qr"><span>Tanggal produksi *</span>${dateField('aProd', todayDMY())}</div>
-        </div>
-        <div class="list" style="padding:0">${s.items.map((i, n) => `<div class="li"><div class="t"><b>${esc(i.deskripsi)}</b><small>${[i.warna, i.ukuran].filter(Boolean).map(esc).join(' · ')}${i.warna || i.ukuran ? ' · ' : ''}${qtyText(i.qty)} × ${rupiah(i.harga)}</small></div>
-          <label class="qr-tog a-tog" style="grid-column:auto"><input type="checkbox" class="a-qrline" data-n="${n}" ${qrOK(i) ? 'checked' : ''}><span><i class="fa-solid fa-qrcode"></i> Pakai QR</span></label></div>`).join('')}</div>
-        <p class="hint">Barang, jumlah, harga, dan satuan ikut menjadi PO. Nomor PO bawaan = nomor penawaran (tampil di invoice dan XML Coretax sebagai nomor PO).
-          Barang ber-QR wajib punya warna &amp; ukuran dan jumlah bulat — bila belum, edit penawarannya dulu.</p>`,
-      onOpen: d => {
-        const apply = j => {
-          $$('#aJenis [data-jenis]', d).forEach(b => b.classList.toggle('on', b.dataset.jenis === j));
-          $$('.a-qr', d).forEach(el => { el.hidden = j === 'TANPA_QR'; });
-          $$('.a-tog', d).forEach(el => { el.style.display = j === 'CAMPUR' ? 'inline-flex' : 'none'; });
-        };
-        $('#aJenis', d).onclick = e => { const b = e.target.closest('[data-jenis]'); if (b) apply(b.dataset.jenis); };
-        apply(defJenis);
-      },
-      collect: d => {
-        const jenis = ($('#aJenis .on', d) || {}).dataset.jenis || 'PRODUKSI';
-        const mop = $('#aMOP', d).value.trim(), tgl = $('#aTgl', d).value, prod = $('#aProd', d).value;
-        if (!validDMY(tgl)) throw new Error('Tanggal PO tidak valid.');
-        if (jenis !== 'TANPA_QR') {
-          if (!mop) throw new Error('MOP wajib diisi.');
-          if (!validDMY(prod)) throw new Error('Tanggal produksi tidak valid.');
-        }
-        const qr = $$('.a-qrline', d).map(c => c.checked);
-        if (jenis === 'CAMPUR' && (qr.every(Boolean) || !qr.some(Boolean))) throw new Error('Jenis Campur: centang sebagian barang sebagai "Pakai QR", jangan semua atau tidak sama sekali.');
-        return { no, noPO: $('#aPO', d).value.trim(), jenis, mop: jenis === 'TANPA_QR' ? '' : mop, tglPO: tgl, tglProduksi: jenis === 'TANPA_QR' ? '' : prod, qr };
-      },
-      action: data => api('approvePNW', data)
-    });
-    if (!res) return;
-    toast(res.message, 'ok');
-    if (res.activePO) { state.activePO = res.activePO; if (typeof renderPOSelect === 'function') renderPOSelect(); }
-    loadList();
+  /* v0.9.1: klien setuju TANPA menerbitkan PO. Penawaran biasanya hanya berisi estimasi jumlah (ukuran belum tahu),
+     jadi "Disetujui klien" membuka form PO yang sudah terisi dari penawaran (pelanggan, nomor PO = nomor penawaran,
+     deskripsi, harga, satuan). User melengkapi warna / ukuran / jumlah per ukuran, lalu menyimpan:
+     PO dibuat sebagai "pesanan tanpa PO dari klien" sekaligus penawaran ditandai Disetujui (form ada di index.html). */
+  async function approve(no, btn) {
+    const r = await run(btn || null, () => api('getPNW', no));
+    if (!r) return;
+    if (r.pnw.status !== 'Menunggu') { toast('Penawaran ini sudah ' + r.pnw.status.toLowerCase() + '.', 'bad'); return loadList(); }
+    window.COA_PO_FROM_PNW(r);
   }
   async function setStatus(no, st) {
     const cfg = {
@@ -346,8 +304,7 @@
       </div>
       <div class="chips" id="pnwChips"></div>
       <div class="grid-cards" id="pnwList"></div>
-      <p class="hint"><b>Alur:</b> buat penawaran → cetak / simpan PDF dan kirim ke klien → setelah klien setuju tekan <b>Disetujui klien</b> → otomatis menjadi PO dan bisa langsung di-scan.
-        Klien juga bisa melihat penawarannya lewat link pelanggan (menu Pelanggan → ikon <i class="fa-solid fa-link"></i>).</p>
+      <p class="hint"><b>Alur:</b> buat penawaran → cetak / simpan PDF dan kirim ke klien → bila klien setuju <b>tanpa menerbitkan PO</b>, tekan <b>Disetujui klien</b> → isi rincian warna / ukuran / jumlah di form PO → tersimpan sebagai PO bernomor sama dengan penawaran.        Klien juga bisa melihat penawarannya lewat link pelanggan (menu Pelanggan → ikon <i class="fa-solid fa-link"></i>).</p>
     </section>`;
 
   function bind() {
@@ -359,7 +316,7 @@
     $('#pnwList').onclick = e => {
       const b = e.target.closest('[data-pact]'); if (!b) return;
       const no = b.closest('[data-pnw]').dataset.pnw;
-      ({ print: printPNW, edit: editPNW, ok: approve, tolak: n => setStatus(n, 'Ditolak'), batal: n => setStatus(n, 'Batal'), buka: n => setStatus(n, 'Menunggu') })[b.dataset.pact](no);
+      ({ print: printPNW, edit: editPNW, ok: n => approve(n, b), tolak: n => setStatus(n, 'Ditolak'), batal: n => setStatus(n, 'Batal'), buka: n => setStatus(n, 'Menunggu') })[b.dataset.pact](no);
     };
     $('#btnReloadMy').onclick = e => loadMine(e.currentTarget);
     $('#myList').onclick = e => {
