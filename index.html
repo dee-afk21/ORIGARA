@@ -1064,11 +1064,12 @@
 <script src="js/pesanan.js"></script>
 <script src="js/laporan.js"></script>
 <script src="js/koreksi.js"></script>
+<script src="js/beranda.js"></script>
 <script>
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.9.3';
+const APP_VERSION = '0.9.4';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1343,11 +1344,12 @@ const MENU_LAYOUT = {
   pelanggan: ['Master Data', 1], qr: ['Master Data', 2], master: ['Master Data', 3],
   users: ['Sistem', 1], roles: ['Sistem', 2], settings: ['Sistem', 3], backup: ['Sistem', 4]
 };
-const GROUP_ORDER = ['Portal', 'Produksi', 'Pesanan', 'Kirim & Tagih', 'Master Data', 'Sistem'];
-const GROUP_ICON = { Portal: 'fa-store', Produksi: 'fa-industry', Pesanan: 'fa-clipboard-list', 'Kirim & Tagih': 'fa-truck-fast', 'Master Data': 'fa-database', Sistem: 'fa-gear' };
+// v0.9.4: 'Beranda' (dashboard, js/beranda.js) selalu paling atas, tanpa judul grup di panel menu.
+const GROUP_ORDER = ['Beranda', 'Portal', 'Produksi', 'Pesanan', 'Kirim & Tagih', 'Master Data', 'Sistem'];
+const GROUP_ICON = { Beranda: 'fa-house', Portal: 'fa-store', Produksi: 'fa-industry', Pesanan: 'fa-clipboard-list', 'Kirim & Tagih': 'fa-truck-fast', 'Master Data': 'fa-database', Sistem: 'fa-gear' };
 PAGES.forEach(p => { const m = MENU_LAYOUT[p.id]; if (m) { p.group = m[0]; p.order = m[1]; } if (!GROUP_ORDER.includes(p.group)) GROUP_ORDER.push(p.group); });
 // Tombol bar bawah HP: dipilih dari menu yang paling sering dipakai, sesuai hak akses.
-const TAB_PRIORITY = ['pesanan', 'scan', 'po', 'dn', 'inv', 'check', 'pnw', 'form', 'laporan'];
+const TAB_PRIORITY = ['home', 'pesanan', 'scan', 'po', 'dn', 'inv', 'check', 'pnw', 'form', 'laporan'];
 PAGES.sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group) || (a.order || 0) - (b.order || 0));
 /** Hak akses user yang sedang login. Admin selalu punya semuanya. */
 const can = perm => !!state.user && (state.user.admin || (state.user.perms || []).includes(perm));
@@ -1357,7 +1359,8 @@ const ROLE_PILL = { Admin: 'r-admin', Supervisor: 'r-sup' };
 const rolePill = u => `<span class="pill ${u.admin ? 'r-admin' : (ROLE_PILL[u.role] || '')}">${esc(u.role)}</span>`;
 // Akun pelanggan (portal) hanya melihat halaman bertanda customer; staf tidak pernah melihatnya.
 const isCustomer = () => !!(state.user && state.user.idPelanggan);
-const myPages = () => PAGES.filter(p => isCustomer() ? p.customer : (!p.customer && can(p.perm)));
+// perm kosong (mis. Beranda) = semua staf boleh membuka
+const myPages = () => PAGES.filter(p => isCustomer() ? p.customer : (!p.customer && (!p.perm || can(p.perm))));
 const TAB_MAX = 5;   // jumlah tombol di bar bawah HP; sisanya lewat tombol "Menu"
 
 function showLogin() {
@@ -1467,7 +1470,10 @@ function showApp() {
   $('#btnNewCust').hidden = !can('pelanggan.kelola');
   const pages = myPages();
   const saved = store.get('coa_page');
-  go(pages.some(p => p.id === saved) ? saved : (pages[0] || PAGES[0]).id);
+  // v0.9.4: setelah login buka Beranda; user dengan sedikit menu (mis. Operator: Scanner & Cek QR) langsung ke menu pertamanya.
+  const work = pages.filter(p => p.id !== 'home');
+  const first = work.length <= 2 && work.length ? work[0] : (pages[0] || PAGES[0]);
+  go(pages.some(p => p.id === saved) ? saved : first.id);
 }
 /* Grup menu yang dilipat & mode panel ramping disimpan per perangkat (hanya kenyamanan tampilan). */
 const navPref = { get() { try { return JSON.parse(localStorage.getItem('coa_nav') || '{}'); } catch (e) { return {}; } },
@@ -1477,10 +1483,10 @@ function renderNav() {
   const pref = navPref.get(), folded = pref.folded || [];
   const btn = (p, short) => `<button type="button" data-go="${p.id}" title="${esc(p.label)}"><i class="fa-solid ${p.icon}"></i><span>${esc(short && p.short || p.label)}</span></button>`;
   const groups = GROUP_ORDER.map(g => ({ g, list: pages.filter(p => p.group === g) })).filter(x => x.list.length);
-  const single = groups.length < 2;   // satu grup saja (mis. portal pelanggan): judul grup tidak perlu
+  const single = groups.filter(x => x.g !== 'Beranda').length < 2;   // satu grup saja (mis. portal pelanggan): judul grup tidak perlu
   $('#nav').innerHTML = groups.map(({ g, list }) => `
-    <div class="nav-grp${folded.includes(g) && !single ? ' fold' : ''}" data-grp="${esc(g)}">
-      ${single ? '' : `<button type="button" class="nav-label" data-fold aria-expanded="${!folded.includes(g)}" title="${esc(g)}"><i class="fa-solid ${GROUP_ICON[g] || 'fa-folder'}"></i><span>${esc(g)}</span><i class="fa-solid fa-chevron-down nav-caret"></i></button>`}
+    <div class="nav-grp${folded.includes(g) && !single && g !== 'Beranda' ? ' fold' : ''}" data-grp="${esc(g)}">
+      ${single || g === 'Beranda' ? '' : `<button type="button" class="nav-label" data-fold aria-expanded="${!folded.includes(g)}" title="${esc(g)}"><i class="fa-solid ${GROUP_ICON[g] || 'fa-folder'}"></i><span>${esc(g)}</span><i class="fa-solid fa-chevron-down nav-caret"></i></button>`}
       <div class="nav-items"><div>${list.map(p => btn(p)).join('')}</div></div>
     </div>`).join('');
   $$('#nav [data-fold]').forEach(b => b.onclick = () => {
