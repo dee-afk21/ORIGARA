@@ -333,6 +333,7 @@
     .items { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 12px; }
     .item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; transition: transform .2s var(--ease), border-color .2s, box-shadow .2s; }
     .item:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
+    .item[data-ilist] { cursor: pointer; }
     .item-top { display: flex; gap: 12px; align-items: center; }
     .size { min-width: 46px; height: 46px; padding: 0 8px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-weight: 800; font-size: 15px; flex: none; }
     .item-t { flex: 1; min-width: 0; line-height: 1.3; }
@@ -1069,7 +1070,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.9.4';
+const APP_VERSION = '0.9.5';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1719,7 +1720,8 @@ function renderDetails(d, bumpKey) {
     const sc = it.qtyScanned + (pend[key] || 0);
     it = Object.assign({}, it, { qtyScanned: sc, isComplete: it.qtyTarget > 0 && sc >= it.qtyTarget });
     const p = it.qtyTarget > 0 ? Math.min(100, sc / it.qtyTarget * 100) : 0;
-    return `<div class="item ${it.isComplete ? 'done' : ''} ${key === bumpKey ? 'bump' : ''}">
+    return `<div class="item ${it.isComplete ? 'done' : ''} ${key === bumpKey ? 'bump' : ''}"
+        data-ilist="${esc(JSON.stringify([it.deskripsi, it.idWarna, it.idUkuran]))}" title="Lihat daftar kode produk yang sudah di-scan">
       <div class="item-top">
         <span class="size">${esc(nameOf('ukuran', it.idUkuran))}</span>
         <div class="item-t"><b>${esc(it.deskripsi)}</b><small>${esc(nameOf('warna', it.idWarna))}</small></div>
@@ -1728,6 +1730,42 @@ function renderDetails(d, bumpKey) {
       <div class="bar ${it.isComplete ? 'full' : ''}"><i style="width:${p}%"></i></div>
     </div>`;
   }).join('') : '<div class="card empty"><b>PO ini belum punya item</b>Tambahkan item lewat menu Daftar PO.</div>';
+}
+
+/* v0.9.5: ketuk kartu ukuran -> daftar kode produk yang sudah di-scan untuk baris itu
+   (kode, batch, waktu, operator, sudah masuk Surat Jalan atau belum). Bisa dicari & disalin. */
+async function showScanList(spec) {
+  if (!state.po) return;
+  const [desk, w, u] = spec;
+  const r = await run(null, () => api('scanList', state.po.noPO, desk, w, u));
+  if (!r) return focusScan();
+  const rows = r.rows || [];
+  const list = q => {
+    const f = rows.filter(x => !q || (x.itemCode + ' ' + x.batch + ' ' + x.operator).toLowerCase().includes(q.toLowerCase()));
+    return f.length ? `<div class="rtable" style="max-height:52vh;overflow:auto"><table><thead><tr><th style="width:42px">No</th><th>Kode produk</th><th>Di-scan</th><th>Status</th></tr></thead><tbody>
+      ${f.map(x => `<tr><td class="num">${rows.indexOf(x) + 1}</td><td><b class="mono">${esc(x.itemCode)}</b>${x.batch ? `<br><small class="muted mono">Batch ${esc(x.batch)}</small>` : ''}</td>
+        <td>${esc(fmtStamp(x.waktu))}<br><small class="muted">${esc(x.operator)}</small></td>
+        <td>${x.noDN ? `<span class="tag ok">${esc(x.noDN)}</span>` : '<span class="tag">Belum dikirim</span>'}</td></tr>`).join('')}</tbody></table></div>`
+      : `<div class="empty"><b>${rows.length ? 'Tidak ada yang cocok' : 'Belum ada yang di-scan'}</b></div>`;
+  };
+  const kirim = rows.filter(x => x.noDN).length;
+  await modal({
+    title: `${r.deskripsi} · ${r.warna} · ${r.ukuran}`, text: `PO ${r.noPO} · ${fmt(rows.length)} pcs di-scan · ${fmt(kirim)} sudah di Surat Jalan · ${fmt(rows.length - kirim)} belum dikirim`,
+    icon: 'fa-list-ol', wide: true, noConfirm: true, cancelText: 'Tutup',
+    html: `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><div class="search" style="min-width:0"><i class="fa-solid fa-magnifying-glass"></i>
+        <input class="input" id="slQ" type="search" placeholder="Cari kode / batch / operator…"></div>
+        <button type="button" class="btn" id="slCopy" title="Salin semua kode" ${rows.length ? '' : 'disabled'}><i class="fa-regular fa-copy"></i> Salin</button></div>
+      <div id="slBody" style="margin-top:10px">${list('')}</div>`,
+    onOpen: d => {
+      $('#slQ', d).oninput = e => { $('#slBody', d).innerHTML = list(e.target.value.trim()); };
+      $('#slCopy', d).onclick = async () => {
+        const text = rows.map(x => x.itemCode).join('\n');
+        try { await navigator.clipboard.writeText(text); toast(`${fmt(rows.length)} kode disalin.`, 'ok'); }
+        catch (e) { toast('Tidak bisa menyalin otomatis di perangkat ini.', 'bad'); }
+      };
+    }
+  });
+  focusScan();
 }
 
 /**
@@ -2570,6 +2608,9 @@ function bind() {
   // Cek QR
   $('#checkForm').onsubmit = e => { e.preventDefault(); const el = $('#checkInput'), v = el.value; el.value = ''; checkQR(v); };
   $('#btnCam2').onclick = () => toggleCam('check');
+  // v0.9.5: ketuk kartu ukuran di Scanner -> daftar kode produk yang sudah di-scan
+  const openList = el => { try { showScanList(JSON.parse(el.dataset.ilist)); } catch (e) { /* data rusak: abaikan */ } };
+  $('#itemsGrid').addEventListener('click', e => { const el = e.target.closest('[data-ilist]'); if (el) openList(el); });
   $('#btnDemoQR2').onclick = () => { if (window.COA_MOCK && COA_MOCK.sampleCheckQR) { $('#checkInput').value = COA_MOCK.sampleCheckQR(); $('#checkInput').focus(); } };
   $('#btnDemoQR').onclick = () => { if (window.COA_MOCK && COA_MOCK.sampleQR) { $('#scanInput').value = COA_MOCK.sampleQR(); $('#scanInput').focus(); } };
 

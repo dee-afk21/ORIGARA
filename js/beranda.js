@@ -46,6 +46,8 @@
     .tile .bdg { position: absolute; top: 9px; right: 9px; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 99px; display: grid; place-items: center;
                  background: var(--gold); color: #3b2a00; font-size: 11.5px; font-weight: 800; }
     .home-stats .stat { cursor: pointer; }
+    .home-pick { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 6px 0 10px; }
+    .home-pick label { padding: 9px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface-2); font-size: 13.5px; color: var(--ink); }
     .home-stats .stat.warn > i { background: var(--warn-soft); color: var(--warn); }
     .home-cols { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: 14px; align-items: start; }
     .home-cols > div { display: grid; gap: 14px; }
@@ -86,8 +88,19 @@
     if (d.kirim && d.kirim.sjBelumTagih) b.inv = d.kirim.sjBelumTagih;
     return b;
   }
+  /* v0.9.5: akses cepat bisa diatur per user (tombol "Atur"); tersimpan di akun (users.akses_cepat), jadi sama di semua perangkat.
+     Belum diatur = pilihan bawaan: maksimal 6 menu yang paling sering dipakai. */
+  const DEFAULT_PICK = ['scan', 'pnw', 'po', 'dn', 'inv', 'form', 'check', 'laporan', 'pesanan'];
+  const allowed = () => myPages().filter(p => p.id !== 'home');
+  function chosenIds(d) {
+    const ok = allowed().map(p => p.id);
+    if (Array.isArray(d && d.aksesCepat)) return d.aksesCepat.filter(id => ok.includes(id));
+    return DEFAULT_PICK.filter(id => ok.includes(id)).slice(0, 6);
+  }
   function tiles(d) {
-    const pages = myPages().filter(p => p.id !== 'home'), b = badges(d || {});
+    const ids = chosenIds(d || {});
+    const pages = allowed().filter(p => ids.includes(p.id)), b = badges(d || {});
+    if (!pages.length) return '<div class="card empty" style="grid-column:1/-1;padding:22px"><i class="fa-solid fa-bolt"></i><b>Belum ada akses cepat</b>Tekan "Atur" untuk memilih menu yang ingin ditampilkan di sini.</div>';
     return GROUP_ORDER.filter(g => g !== 'Beranda').map(g => {
       const list = pages.filter(p => p.group === g);
       return list.length ? `<div class="home-grp"><small><i class="fa-solid ${GROUP_ICON[g] || 'fa-folder'}"></i>${esc(g)}</small><div>${list.map(p =>
@@ -152,10 +165,40 @@
       <div class="card home-hero"><div><h2>${greet()}, ${esc(String(u.name || '').split(/\s+/)[0] || 'Anda')}</h2><p>${today()} · ${esc(u.role || '')}</p></div>
         <button type="button" class="btn sm" id="homeReload"><i class="fa-solid fa-rotate"></i> Muat ulang</button></div>
       ${ui.data ? stats(d) : '<div class="skel"></div>'}
-      <div class="home-sec"><i class="fa-solid fa-bolt"></i> Akses cepat</div>
+      <div class="home-sec"><i class="fa-solid fa-bolt"></i> Akses cepat
+        <button type="button" class="btn sm" id="homeEdit" style="margin-left:auto;text-transform:none;letter-spacing:0"><i class="fa-solid fa-sliders"></i> Atur</button></div>
       <div class="home-tiles">${tiles(d)}</div>
       ${left || right ? `<div class="home-cols"><div>${left}</div><div>${right}</div></div>` : ''}`;
     $('#homeReload').onclick = e => load(e.currentTarget);
+    $('#homeEdit').onclick = editTiles;
+  }
+
+  /** Dialog memilih menu yang tampil di Akses cepat (hanya menu yang boleh dibuka role user). */
+  async function editTiles() {
+    const cur = new Set(chosenIds(ui.data || {})), pages = allowed();
+    const res = await modal({
+      title: 'Atur akses cepat', icon: 'fa-sliders', wide: true, confirmText: 'Simpan',
+      text: 'Centang menu yang ingin tampil di Beranda. Pilihan ini hanya untuk akun Anda dan ikut di semua perangkat.',
+      html: `<div class="row" style="gap:8px;flex-wrap:wrap;margin-bottom:6px">
+          <button type="button" class="btn sm" data-hall="1"><i class="fa-solid fa-check-double"></i> Pilih semua</button>
+          <button type="button" class="btn sm" data-hall="0"><i class="fa-regular fa-square"></i> Kosongkan</button>
+          <button type="button" class="btn sm" data-hdef><i class="fa-solid fa-rotate-left"></i> Pilihan bawaan</button></div>
+        ${GROUP_ORDER.filter(g => g !== 'Beranda').map(g => {
+          const list = pages.filter(p => p.group === g);
+          return list.length ? `<div class="sub-h">${esc(g)}</div><div class="home-pick">${list.map(p => `<label class="qr-tog" style="display:flex">
+            <input type="checkbox" value="${esc(p.id)}" ${cur.has(p.id) ? 'checked' : ''}><span><i class="fa-solid ${p.icon}"></i> ${esc(p.label)}</span></label>`).join('')}</div>` : '';
+        }).join('')}`,
+      onOpen: d => {
+        $$('[data-hall]', d).forEach(b => b.onclick = () => $$('.home-pick input', d).forEach(c => { c.checked = b.dataset.hall === '1'; }));
+        $('[data-hdef]', d).onclick = () => { const def = chosenIds({}); $$('.home-pick input', d).forEach(c => { c.checked = def.includes(c.value); }); };
+      },
+      collect: d => $$('.home-pick input:checked', d).map(c => c.value),
+      action: list => api('saveHome', list)
+    });
+    if (!res) return;
+    toast(res.message, 'ok');
+    ui.data = Object.assign({}, ui.data, { aksesCepat: res.aksesCepat });
+    render();
   }
 
   async function load(btn) {
