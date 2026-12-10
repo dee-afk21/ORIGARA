@@ -269,7 +269,7 @@
     .scan-field > i { position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--ink-3); font-size: 18px; }
     .scan-field .input { height: 58px; padding: 0 60px 0 46px; font-size: 16px; font-family: var(--mono); border-width: 2px; }
     .scan-field .btn { position: absolute; right: 7px; top: 7px; height: 44px; width: 44px; }
-    #camBox, #camBox2 { margin-top: 12px; border-radius: 14px; overflow: hidden; background: #000; position: relative; }
+    #camBox, #camBox2, #camBox3 { margin-top: 12px; border-radius: 14px; overflow: hidden; background: #000; position: relative; }
     #camView, #camView2 { width: 100%; min-height: 240px; }
     #camView video, #camView2 video { display: block; width: 100% !important; object-fit: cover; }
     /* Cek QR */
@@ -1068,7 +1068,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.9.2';
+const APP_VERSION = '0.9.3';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1890,7 +1890,10 @@ const camLast = { text: '', at: 0 };
 // Satu kamera dipakai dua halaman: Scanner (simpan scan) dan Cek QR (hanya baca).
 const CAMS = {
   scan:  { view: 'camView',  box: '#camBox',  btn: '#btnCam',  label: 'Scan dengan Kamera', busy: () => state.scanBusy,  onText: t => submitScan(t) },
-  check: { view: 'camView2', box: '#camBox2', btn: '#btnCam2', label: 'Cek dengan Kamera',  busy: () => state.checkBusy, onText: t => checkQR(t) }
+  check: { view: 'camView2', box: '#camBox2', btn: '#btnCam2', label: 'Cek dengan Kamera',  busy: () => state.checkBusy, onText: t => checkQR(t) },
+  // v0.9.3: Koreksi Scan (js/koreksi.js)
+  koreksi: { view: 'camView3', box: '#camBox3', btn: '#kCam', label: 'Scan Kamera', busy: () => !!(window.COA_KOREKSI && window.COA_KOREKSI.busy()),
+             onText: t => window.COA_KOREKSI && window.COA_KOREKSI.scan(t) }
 };
 async function toggleCam(which) {
   if (state.cam) return stopCam();
@@ -2058,6 +2061,7 @@ function renderPOList() {
         <div class="c-act">
           ${can('po.ubah') ? '<button class="btn sm icon" data-act="edit" title="Edit PO" aria-label="Edit PO"><i class="fa-solid fa-pen"></i></button>' : ''}
           ${can('po.export') && !noQR ? '<button class="btn sm icon t-ok" data-act="export" title="Export XLSX" aria-label="Export XLSX"><i class="fa-solid fa-file-excel"></i></button>' : ''}
+          ${can('po.export') && p.status === 'Exported' ? '<button class="btn sm icon" data-act="unlock" title="Buka kunci (muncul lagi di Scanner)" aria-label="Buka kunci PO"><i class="fa-solid fa-lock-open"></i></button>' : ''}
           ${can('po.hapus') ? '<button class="btn sm icon t-bad" data-act="del" title="Hapus PO" aria-label="Hapus PO"><i class="fa-solid fa-trash"></i></button>' : ''}
         </div>
       </div>`;
@@ -2078,8 +2082,10 @@ async function deletePO(noPO) {
 
 async function exportPO(noPO) {
   const po = (state.poList || []).find(p => p.noPO === noPO) || {};
-  const warn = po.status === 'Exported' ? '' :
-    `<div class="note"><b>Status akan terkunci menjadi Exported.</b> ${po.percent < 100 ? `PO ini baru ${po.percent}% ter-scan — setelah di-export tidak bisa di-scan lagi.` : 'PO tidak akan muncul lagi di daftar scan operator.'}</div>`;
+  // v0.9.3: PO yang belum komplit (pengiriman partial) TIDAK dikunci saat di-export; tetap muncul di Scanner.
+  const warn = po.status === 'Exported' ? '' : po.percent < 100
+    ? `<div class="note">PO ini baru <b>${po.percent}%</b> ter-scan (pengiriman partial). File berisi semua produk yang sudah di-scan sejauh ini. <b>PO tetap aktif</b> di Scanner sampai scan komplit.</div>`
+    : '<div class="note"><b>Status akan terkunci menjadi Exported.</b> Scan sudah komplit; PO tidak akan muncul lagi di daftar scan operator.</div>';
   const res = await modal({
     title: 'Export Excel verifikasi', text: `PO ${noPO}`, icon: 'fa-file-excel', tone: 'ok', confirmText: 'Download XLSX',
     html: `<div class="f"><span>Tanggal kirim *</span>${dateField('xTglKirim', todayDMY())}</div>${warn}`,
@@ -2098,9 +2104,23 @@ async function exportPO(noPO) {
     }
   });
   if (!res) return;
-  toast(`${res.filename} diunduh (${fmt(res.rows.length)} baris). Status PO: Exported.`, 'ok');
-  if (state.po && state.po.noPO === noPO) clearPO();
+  toast(`${res.filename} diunduh (${fmt(res.rows.length)} baris). ${res.terkunci ? 'Status PO: Exported.' : 'PO belum komplit, tetap aktif di Scanner.'}`, 'ok');
+  if (res.terkunci && state.po && state.po.noPO === noPO) clearPO();
   loadPOList(); refreshActivePO();
+}
+
+/* v0.9.3: PO yang terlanjur terkunci (Exported) padahal scan belum komplit bisa dibuka lagi. */
+async function unlockPO(noPO) {
+  const po = (state.poList || []).find(p => p.noPO === noPO) || {};
+  const res = await modal({
+    title: `Buka kunci PO ${noPO}?`, icon: 'fa-lock-open', confirmText: 'Buka kunci',
+    text: `Progres scan ${po.percent != null ? po.percent + '%' : '-'}. Status kembali dihitung dari scan, PO muncul lagi di Scanner dan bisa diedit. Data scan & Surat Jalan tidak berubah.`,
+    action: () => api('unlockPO', noPO)
+  });
+  if (!res) return;
+  toast(res.message, 'ok');
+  if (res.activePO) { state.activePO = res.activePO; renderPOSelect(); }
+  loadPOList();
 }
 
 /* =====================================================================
@@ -2523,6 +2543,7 @@ function bind() {
       if (el.dataset.act === 'edit') return startEdit(noPO, el);
       if (el.dataset.act === 'del') return deletePO(noPO);
       if (el.dataset.act === 'export') return exportPO(noPO);
+      if (el.dataset.act === 'unlock') return unlockPO(noPO);
     }
     if ((el = t.closest('[data-del-row]'))) {
       if ($$('#formItems .irow').length > 1) { el.closest('.irow').remove(); updateFormTotal(); }
@@ -2597,7 +2618,8 @@ function bind() {
   // sehingga operator tidak perlu mengetuk kolom scan lebih dulu.
   document.addEventListener('keydown', e => {
     const target = state.page === 'scan' && state.po ? { el: $('#scanInput'), send: submitScan }
-                 : state.page === 'check' ? { el: $('#checkInput'), send: checkQR } : null;
+                 : state.page === 'check' ? { el: $('#checkInput'), send: checkQR }
+                 : state.page === 'koreksi' && window.COA_KOREKSI ? { el: $('#kQ'), send: v => window.COA_KOREKSI.scan(v) } : null;
     if (!target || !state.user || $('#modal').open || e.ctrlKey || e.metaKey || e.altKey) return;
     const a = document.activeElement;
     if (a && a !== document.body && a.matches('input, textarea, select, [contenteditable]')) return;
@@ -2609,6 +2631,8 @@ function bind() {
       target.send(v);
     } else if (e.key && e.key.length === 1) {
       e.preventDefault();
+      // v0.9.3: Koreksi Scan menyimpan kode terakhir di kolom; scan baru menggantinya, bukan tersambung di belakangnya.
+      if (state.page === 'koreksi') el.value = '';
       el.value += e.key;
       el.focus({ preventScroll: true }); // karakter berikutnya langsung masuk ke kolom
     }

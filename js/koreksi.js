@@ -56,6 +56,44 @@
         <td>${r.noDN ? `<span class="tag warn" title="Batalkan Surat Jalan dulu untuk mengoreksi">Di ${esc(r.noDN)}</span>` : r.poStatus === 'Exported' ? '<span class="tag warn">PO sudah export</span>' : '<span class="tag">Bisa dikoreksi</span>'}</td>
       </tr>`).join('')}</tbody></table></div>`;
   }
+  /* ---------- v0.9.3: scan dengan kamera / scanner handheld ----------
+     Biasa: hasil scan langsung dicari (sama seperti mengetik kode lalu Cari).
+     "Kumpulkan beberapa scan" dicentang: setiap produk yang di-scan DITAMBAHKAN ke daftar dan langsung dicentang,
+     supaya beberapa produk bisa dikoreksi sekaligus. */
+  async function scan(text) {
+    text = String(text || '').trim();
+    if (!text || ui.busy) return;
+    $('#kQ').value = text;
+    if (!$('#kMulti').checked) return search($('#kGo'));
+    ui.busy = true;
+    try {
+      const r = await api('scanSearch', text, '');
+      // QR berisi alamat (url) atau kode: ambil yang paling cocok, bukan semua yang mirip
+      let hit = r.rows.filter(x => x.itemCode === text || text.endsWith('/' + x.itemCode) || text.endsWith('=' + x.itemCode));
+      if (!hit.length && r.rows.length === 1) hit = r.rows;
+      if (!hit.length) { toast(r.rows.length ? `"${text}" cocok dengan ${r.rows.length} scan — ketik kode lengkap.` : `Kode "${text}" belum pernah di-scan.`, 'bad'); return; }
+      if (ui.q !== '(kumpulan)') { ui.rows = []; ui.sel = new Set(); ui.poItems = []; }
+      ui.q = '(kumpulan)'; ui.po = ''; $('#kPO').value = '';
+      let added = 0;
+      hit.forEach(x => {
+        if (!ui.rows.some(y => y.itemCode === x.itemCode)) { ui.rows.unshift(x); added++; }
+        if (!x.noDN) ui.sel.add(x.itemCode);
+      });
+      render();
+      const x = hit[0];
+      toast(added ? `${x.itemCode} ditambahkan${x.noDN ? ' (terkunci: ada di ' + x.noDN + ')' : ''}. Total ${ui.rows.length} produk.` : `${x.itemCode} sudah ada di daftar.`, added && !x.noDN ? 'ok' : 'info');
+    } catch (e) { if (e.code !== 'AUTH') toast(e.message, 'bad'); }
+    finally { ui.busy = false; $('#kQ').value = ''; }
+  }
+  /** Setelah koreksi dalam mode kumpulan: muat ulang data tiap produk di daftar (yang dihapus scan-nya hilang dari daftar). */
+  async function refreshCollected() {
+    const codes = ui.rows.map(r => r.itemCode);
+    const res = await Promise.all(codes.map(c => api('scanSearch', c, '').then(r => r.rows.find(x => x.itemCode === c)).catch(() => null)));
+    ui.rows = res.filter(Boolean); ui.sel = new Set();
+    render();
+  }
+  window.COA_KOREKSI = { scan, busy: () => !!ui.busy };
+
   const selectedRows = () => ui.rows.filter(r => ui.sel.has(r.itemCode));
   const selInfo = () => {
     const s = selectedRows(), byPO = [...new Set(s.map(r => r.noPO))];
@@ -122,7 +160,7 @@
     if (!res) return;
     toast(res.message, 'ok');
     ui.targets = null; ui.log = null;
-    await search();
+    if (ui.q === '(kumpulan)') await refreshCollected(); else await search();
     loadLog();
     if (typeof refreshActivePO === 'function' && can('scan')) refreshActivePO();
   }
@@ -151,7 +189,14 @@
             <select class="input" id="kPO" style="flex:1;min-width:200px"><option value="">— atau pilih PO —</option></select>
             <button class="btn primary" id="kGo" type="submit"><i class="fa-solid fa-magnifying-glass"></i> Cari</button>
           </form>
-          <p class="hint" style="margin-top:8px">Produk yang sudah tercantum di Surat Jalan aktif tidak bisa dikoreksi; batalkan Surat Jalannya dulu. Setiap koreksi tercatat di riwayat.</p>
+          <div class="row" style="margin-top:10px;gap:10px;flex-wrap:wrap;align-items:center">
+            <button class="btn" id="kCam" type="button"><i class="fa-solid fa-camera"></i><span>Scan Kamera</span></button>
+            <label class="qr-tog" style="display:inline-flex"><input type="checkbox" id="kMulti"><span><i class="fa-solid fa-layer-group"></i> Kumpulkan beberapa scan (koreksi sekaligus)</span></label>
+            <button class="btn sm" id="kClear" type="button" hidden><i class="fa-solid fa-eraser"></i> Kosongkan daftar</button>
+          </div>
+          <div id="camBox3" hidden><div id="camView3"></div></div>
+          <p class="hint" style="margin-top:8px"><i class="fa-solid fa-barcode"></i> Scanner handheld (USB / bluetooth) bisa langsung dipakai: arahkan dan tembak, tidak perlu mengetuk kolom dulu.
+            Produk yang sudah tercantum di Surat Jalan aktif tidak bisa dikoreksi; batalkan Surat Jalannya dulu. Setiap koreksi tercatat di riwayat.</p>
         </div>
         <div class="card">
           <div class="page-bar"><p class="muted" id="kSum" style="font-size:13.5px"></p>
@@ -168,7 +213,15 @@
           <div class="list" id="kLog" style="margin-top:8px"></div>
         </div>
       </section>`);
-    $('#kForm').onsubmit = e => { e.preventDefault(); search($('#kGo')); };
+    // Enter (ketik manual / scanner handheld saat kolom sedang aktif): mode kumpulan menambah ke daftar, biasa = cari
+    $('#kForm').onsubmit = e => { e.preventDefault(); if ($('#kMulti').checked && $('#kQ').value.trim()) scan($('#kQ').value); else search($('#kGo')); };
+    $('#kCam').onclick = () => toggleCam('koreksi');
+    $('#kMulti').onchange = e => {
+      $('#kClear').hidden = !e.target.checked;
+      toast(e.target.checked ? 'Mode kumpulan: scan beberapa produk, semuanya masuk daftar & tercentang.' : 'Mode biasa: setiap scan langsung dicari.', 'info');
+      $('#kQ').focus();
+    };
+    $('#kClear').onclick = () => { ui.rows = []; ui.sel = new Set(); ui.q = ''; ui.po = ''; render(); $('#kList').innerHTML = ''; $('#kQ').focus(); };
     $('#kPO').onchange = () => { if ($('#kPO').value) { $('#kQ').value = ''; search($('#kGo')); } };
     $('#kList').addEventListener('change', e => {
       if (e.target.id === 'kAll') { ui.rows.filter(r => !r.noDN).forEach(r => e.target.checked ? ui.sel.add(r.itemCode) : ui.sel.delete(r.itemCode)); return render(); }
