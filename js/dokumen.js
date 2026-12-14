@@ -17,7 +17,9 @@
   const totalUnit = lines => { const u = [...new Set(lines.map(l => l.satuan))]; return u.length === 1 ? docUnit(u[0]) : ''; };
   const custName = id => (typeof nameOf === 'function' ? nameOf('pelanggan', id) : id);
   /* v0.8.0: barang tanpa QR — jumlah boleh desimal, warna/ukuran boleh kosong. */
-  const spec = l => [l.warna, l.ukuran].filter(Boolean).map(esc).join(' · ');
+  const spec = l => [l.warna, l.ukuran].filter(Boolean).map(esc).join(' · ') + (l.remarks ? ` <span class="rmk-tag">${esc(l.remarks)}</span>` : '');
+  /* v0.10.0: deskripsi di dokumen cetak + remarks baris PO: "COVERALL MALEYO FR (GW99)" */
+  const dsc = l => esc(l.deskripsi) + (l.remarks ? ' (' + esc(l.remarks) + ')' : '');
   const noQRTag = '<span class="jenis-tag"><i class="fa-solid fa-boxes-stacked"></i>Tanpa QR</span>';
   /** Jumlah dari input: barang ber-QR harus bulat. Mengembalikan angka atau melempar pesan. */
   function readQty(input, l, max) {
@@ -25,7 +27,7 @@
     const bad = msg => { input.classList.add('invalid'); throw new Error(msg); };
     if (!Number.isFinite(q) || q < 0) bad(`Jumlah "${l.deskripsi}" tidak valid${l.pakaiQr === false ? ' (maks. 2 angka di belakang koma)' : ''}.`);
     if (l.pakaiQr !== false && !Number.isInteger(q)) bad(`Jumlah "${l.deskripsi}" harus bilangan bulat (barang ber-QR).`);
-    if (q > max + 1e-9) bad(`Jumlah "${l.deskripsi}${l.ukuran ? ' ' + l.ukuran : ''}" maksimal ${qtyText(max)}.`);
+    if (q > max + 1e-9) bad(`Jumlah "${l.deskripsi}${l.ukuran ? ' ' + l.ukuran : ''}${l.remarks ? ' (' + l.remarks + ')' : ''}" maksimal ${qtyText(max)}.`);
     return q;
   }
   const qtyInput = (cls, l, val, max) =>
@@ -137,7 +139,7 @@
         if (!validDMY(tgl)) { $('#dTgl', d).classList.add('invalid'); throw new Error('Tanggal tidak valid. Format: DD/MM/YYYY.'); }
         const lines = $$('.d-qty', d).map((i, n) => {
           const l = prep.lines[n], q = i.disabled ? 0 : readQty(i, l, l.siap);
-          return { deskripsi: l.deskripsi, idWarna: l.idWarna, idUkuran: l.idUkuran, qty: String(q) };
+          return { deskripsi: l.deskripsi, idWarna: l.idWarna, idUkuran: l.idUkuran, remarks: l.remarks || '', qty: String(q) };
         }).filter(l => Number(l.qty) > 0);
         if (!lines.length) throw new Error('Isi jumlah barang yang dikirim.');
         const v = id => $('#' + id, d).value.trim();
@@ -216,7 +218,7 @@
         if (!validDMY(tgl)) { $('#eTgl', d).classList.add('invalid'); throw new Error('Tanggal tidak valid. Format: DD/MM/YYYY.'); }
         const lines = $$('.e-qty', d).map((i, n) => {
           const l = prep.lines[n], q = i.disabled ? 0 : readQty(i, l, Number(l.diSJ) + Number(l.siap));
-          return { deskripsi: l.deskripsi, idWarna: l.idWarna, idUkuran: l.idUkuran, qty: String(q) };
+          return { deskripsi: l.deskripsi, idWarna: l.idWarna, idUkuran: l.idUkuran, remarks: l.remarks || '', qty: String(q) };
         });
         if (!lines.some(l => Number(l.qty) > 0)) throw new Error('Surat Jalan harus berisi minimal 1 barang. Bila tidak jadi dikirim, batalkan Surat Jalannya.');
         const v = id => $('#' + id, d).value.trim();
@@ -305,7 +307,7 @@
     const head = `<th class="c" style="width:9mm">No</th><th class="c" style="width:24mm">Jumlah</th><th style="width:22mm">Satuan</th>`
       + (showU ? '<th style="width:24mm">Ukuran</th>' : '') + (showW ? '<th style="width:32mm">Warna</th>' : '') + '<th>Deskripsi Produk</th>';
     const row = (l, i) => `<tr><td class="c">${i + 1}</td><td class="c">${qtyText(l.qty)}</td><td>${esc(docUnit(l.satuan))}</td>`
-      + (showU ? `<td>${esc(l.ukuran || '-')}</td>` : '') + (showW ? `<td>${esc(l.warna || '-')}</td>` : '') + `<td>${esc(l.deskripsi)}</td></tr>`;
+      + (showU ? `<td>${esc(l.ukuran || '-')}</td>` : '') + (showW ? `<td>${esc(l.warna || '-')}</td>` : '') + `<td>${dsc(l)}</td></tr>`;
     const nCol = 4 + showU + showW;
     return `<table><thead><tr>${head}</tr></thead><tbody>
       ${dn.lines.map(row).join('')}
@@ -319,7 +321,7 @@
     const showU = rows.some(l => l.ukuran), showW = rows.some(l => l.warna);
     return `<h2>Barang tanpa kode QR (${fmt(rows.length)} jenis)</h2>
       <table><thead><tr><th class="c" style="width:10mm">No</th><th class="c" style="width:24mm">Jumlah</th><th style="width:22mm">Satuan</th>${showU ? '<th style="width:22mm">Ukuran</th>' : ''}${showW ? '<th style="width:30mm">Warna</th>' : ''}<th>Deskripsi Produk</th></tr></thead><tbody>
-        ${rows.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="c">${qtyText(l.qty)}</td><td>${esc(docUnit(l.satuan))}</td>${showU ? `<td>${esc(l.ukuran || '-')}</td>` : ''}${showW ? `<td>${esc(l.warna || '-')}</td>` : ''}<td>${esc(l.deskripsi)}</td></tr>`).join('')}
+        ${rows.map((l, i) => `<tr><td class="c">${i + 1}</td><td class="c">${qtyText(l.qty)}</td><td>${esc(docUnit(l.satuan))}</td>${showU ? `<td>${esc(l.ukuran || '-')}</td>` : ''}${showW ? `<td>${esc(l.warna || '-')}</td>` : ''}<td>${dsc(l)}</td></tr>`).join('')}
       </tbody></table>`;
   }
   function footer(note) {
@@ -347,7 +349,7 @@
       ${summaryTable(dn)}
       ${dn.items.length ? `<h2>Rincian barang ber-QR (${fmt(dn.items.length)} item)</h2>
       <table><thead><tr><th class="c" style="width:10mm">No</th><th style="width:44mm">Kode Item</th><th style="width:22mm">Ukuran</th><th style="width:30mm">Warna</th><th>Deskripsi Produk</th></tr></thead><tbody>
-        ${dn.items.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(x.itemCode)}</td><td>${esc(x.ukuran)}</td><td>${esc(x.warna)}</td><td>${esc(x.deskripsi)}</td></tr>`).join('')}
+        ${dn.items.map((x, i) => `<tr><td class="c">${i + 1}</td><td class="mono">${esc(x.itemCode)}</td><td>${esc(x.ukuran)}</td><td>${esc(x.warna)}</td><td>${dsc(x)}</td></tr>`).join('')}
       </tbody></table>` : ''}
       ${noQRSection(dn)}
       <div class="sig"><div><b>Disiapkan oleh</b><div class="sp"></div><div class="ln"></div></div><div><b>Diperiksa oleh</b><div class="sp"></div><div class="ln"></div></div></div>

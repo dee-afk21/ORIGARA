@@ -334,6 +334,9 @@
     .item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; transition: transform .2s var(--ease), border-color .2s, box-shadow .2s; }
     .item:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
     .item[data-ilist] { cursor: pointer; }
+    /* v0.10.0: label remarks baris PO (mis. GW99) */
+    .rmk-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 99px; background: var(--gold); color: #3b2a00;
+               font-size: 11px; font-weight: 800; letter-spacing: .02em; line-height: 18px; vertical-align: middle; }
     .item-top { display: flex; gap: 12px; align-items: center; }
     .size { min-width: 46px; height: 46px; padding: 0 8px; border-radius: 12px; display: grid; place-items: center; background: var(--brand-soft); color: var(--brand); font-weight: 800; font-size: 15px; flex: none; }
     .item-t { flex: 1; min-width: 0; line-height: 1.3; }
@@ -381,7 +384,7 @@
     .fields .f.w3 { grid-column: span 3; }
     .items-head { display: flex; align-items: center; justify-content: space-between; margin: 26px 0 10px; padding-top: 20px; border-top: 1px solid var(--line); }
     .total-pill { font-weight: 700; color: var(--brand); background: var(--brand-soft); padding: 5px 12px; border-radius: 99px; font-size: 13px; font-variant-numeric: tabular-nums; }
-    .irow { display: grid; grid-template-columns: 2.1fr 1.2fr .8fr 90px 140px 140px 42px; gap: 8px; align-items: end; margin-bottom: 8px; animation: rise .25s var(--ease); }
+    .irow { display: grid; grid-template-columns: 2fr 1.1fr .7fr .9fr 84px 130px 136px 42px; gap: 8px; align-items: end; margin-bottom: 8px; animation: rise .25s var(--ease); }
     .irow.head { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); margin-bottom: 6px; animation: none; }
     .irow .f > span { display: none; }
     .irow:not(.head) { padding-bottom: 10px; border-bottom: 1px dashed var(--line); margin-bottom: 10px; }
@@ -615,7 +618,7 @@
       .irow:not(.head) { grid-template-columns: 1fr 1fr; gap: 10px; background: var(--surface-2); border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; }
       .irow .f > span { display: block; }
       .irow:not(.head) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
-      .irow .f:first-child, .irow .f.price { grid-column: 1 / -1; }
+      .irow .f:first-child, .irow .f.price, .irow .f.rmk { grid-column: 1 / -1; }
       .irow .f.q { grid-column: 1; }
       .irow > .btn { grid-column: 2; order: 9; justify-self: end; align-self: end; }
       .irow .amt { grid-column: 1; order: 9; align-self: center; text-align: left; }
@@ -1013,7 +1016,7 @@
           <p class="note jenis-note" id="fJenisNote" hidden></p>
 
           <div class="items-head"><h3>Rincian item, kuota &amp; harga</h3><span class="total-pill" id="formTotal">0 baris · 0 pcs</span></div>
-          <div class="irow head"><div>Deskripsi barang</div><div>Warna</div><div>Ukuran</div><div>QTY target</div><div>Satuan</div><div>Harga satuan</div><div></div></div>
+          <div class="irow head"><div>Deskripsi barang</div><div>Warna</div><div>Ukuran</div><div>Remarks</div><div>QTY target</div><div>Satuan</div><div>Harga satuan</div><div></div></div>
           <div id="formItems"></div>
           <button type="button" class="btn dashed block" id="btnAddItem"><i class="fa-solid fa-plus"></i> Tambah baris</button>
 
@@ -1070,7 +1073,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.9.5';
+const APP_VERSION = '0.10.0';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -1721,10 +1724,10 @@ function renderDetails(d, bumpKey) {
     it = Object.assign({}, it, { qtyScanned: sc, isComplete: it.qtyTarget > 0 && sc >= it.qtyTarget });
     const p = it.qtyTarget > 0 ? Math.min(100, sc / it.qtyTarget * 100) : 0;
     return `<div class="item ${it.isComplete ? 'done' : ''} ${key === bumpKey ? 'bump' : ''}"
-        data-ilist="${esc(JSON.stringify([it.deskripsi, it.idWarna, it.idUkuran]))}" title="Lihat daftar kode produk yang sudah di-scan">
+        data-ilist="${esc(JSON.stringify([it.deskripsi, it.idWarna, it.idUkuran, it.remarks || '']))}" title="Lihat daftar kode produk yang sudah di-scan">
       <div class="item-top">
         <span class="size">${esc(nameOf('ukuran', it.idUkuran))}</span>
-        <div class="item-t"><b>${esc(it.deskripsi)}</b><small>${esc(nameOf('warna', it.idWarna))}</small></div>
+        <div class="item-t"><b>${esc(it.deskripsi)}</b><small>${esc(nameOf('warna', it.idWarna))}${rmkTag(it.remarks)}</small></div>
         <span class="count"><b>${fmt(it.qtyScanned)}</b> / ${fmt(it.qtyTarget)} ${it.isComplete ? '<i class="fa-solid fa-circle-check" style="color:var(--ok)"></i>' : ''}</span>
       </div>
       <div class="bar ${it.isComplete ? 'full' : ''}"><i style="width:${p}%"></i></div>
@@ -1736,8 +1739,8 @@ function renderDetails(d, bumpKey) {
    (kode, batch, waktu, operator, sudah masuk Surat Jalan atau belum). Bisa dicari & disalin. */
 async function showScanList(spec) {
   if (!state.po) return;
-  const [desk, w, u] = spec;
-  const r = await run(null, () => api('scanList', state.po.noPO, desk, w, u));
+  const [desk, w, u, rmk] = spec;
+  const r = await run(null, () => api('scanList', state.po.noPO, desk, w, u, rmk || ''));
   if (!r) return focusScan();
   const rows = r.rows || [];
   const list = q => {
@@ -1750,7 +1753,7 @@ async function showScanList(spec) {
   };
   const kirim = rows.filter(x => x.noDN).length;
   await modal({
-    title: `${r.deskripsi} · ${r.warna} · ${r.ukuran}`, text: `PO ${r.noPO} · ${fmt(rows.length)} pcs di-scan · ${fmt(kirim)} sudah di Surat Jalan · ${fmt(rows.length - kirim)} belum dikirim`,
+    title: `${r.deskripsi} · ${r.warna} · ${r.ukuran}${r.remarks ? ' (' + r.remarks + ')' : ''}`, text: `PO ${r.noPO} · ${fmt(rows.length)} pcs di-scan · ${fmt(kirim)} sudah di Surat Jalan · ${fmt(rows.length - kirim)} belum dikirim`,
     icon: 'fa-list-ol', wide: true, noConfirm: true, cancelText: 'Tutup',
     html: `<div style="display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px"><div class="search" style="min-width:0"><i class="fa-solid fa-magnifying-glass"></i>
         <input class="input" id="slQ" type="search" placeholder="Cari kode / batch / operator…"></div>
@@ -1820,7 +1823,9 @@ function renderRecent() {
  * lewat alarm. CONFIG.SCAN_QUEUE membatasi berapa scan boleh menunggu jawaban server.
  */
 let jobSeq = 0;
-const itemKeyOf = o => [o.deskripsi, o.idWarna, o.idUkuran].join('|');
+// v0.10.0: baris PO = deskripsi + warna + ukuran + remarks
+const itemKeyOf = o => [o.deskripsi, o.idWarna, o.idUkuran, o.remarks || ''].join('|');
+const rmkTag = r => r ? ` <span class="rmk-tag">${esc(r)}</span>` : '';
 const maxQueue = () => Math.max(1, parseInt(CONFIG.SCAN_QUEUE, 10) || 1);
 function pendingMap() { const m = {}; state.queue.forEach(j => { m[j.key] = (m[j.key] || 0) + 1; }); return m; }
 const shortQR = raw => raw.length > 28 ? '…' + raw.slice(-26) : raw;
@@ -1848,7 +1853,7 @@ async function submitScan(raw) {
   state.scanBusy = false; camLast.at = Date.now();
   if (!opt || !state.po) { flash('info', 'Scan dibatalkan', 'Item belum disimpan.'); return focusScan(); }
 
-  const label = `${nameOf('warna', opt.idWarna)} · ${nameOf('ukuran', opt.idUkuran)}`;
+  const label = `${nameOf('warna', opt.idWarna)} · ${nameOf('ukuran', opt.idUkuran)}${opt.remarks ? ' · ' + opt.remarks : ''}`;
   const job = { id: ++jobSeq, raw, key: itemKeyOf(opt), opt, noPO: state.po.noPO, label };
   state.queue.push(job);
   addRecent({ id: job.id, status: 'pending', text: `${shortQR(raw)} — ${label}`, noPO: job.noPO, raw });
@@ -1866,7 +1871,7 @@ async function pumpQueue() {
   while (state.queue.length) {
     const job = state.queue[0];
     let res = null, err = null;
-    try { res = await api('confirmScan', job.noPO, job.raw, job.opt.deskripsi, job.opt.idWarna, job.opt.idUkuran); }
+    try { res = await api('confirmScan', job.noPO, job.raw, job.opt.deskripsi, job.opt.idWarna, job.opt.idUkuran, job.opt.remarks || ''); }
     catch (e) { err = e; }
     if (err && err.code === 'AUTH') break; // endSession sudah mengosongkan antrean
     state.queue.shift();
@@ -1897,7 +1902,7 @@ function specDialog(raw, options) {
   const tiles = options.map((o, i) => `
     <button type="button" class="opt" data-i="${i}" ${o.sisa > 0 ? '' : 'disabled'}>
       <span class="size">${esc(nameOf('ukuran', o.idUkuran))}</span>
-      <span class="opt-t"><b>${esc(nameOf('warna', o.idWarna))}</b><small>${esc(o.deskripsi)}</small></span>
+      <span class="opt-t"><b>${esc(nameOf('warna', o.idWarna))}${rmkTag(o.remarks)}</b><small>${esc(o.deskripsi)}</small></span>
       <span class="opt-r"><b>${o.sisa > 0 ? fmt(o.sisa) : '<i class="fa-solid fa-check"></i>'}</b><small>${o.sisa > 0 ? 'sisa' : 'penuh'}</small></span>
     </button>`).join('');
   return modal({
@@ -2046,6 +2051,7 @@ function renderCheck(r) {
         ${fact('Deskripsi', s.deskripsi, true)}
         ${fact('Warna', nameOf('warna', s.idWarna))}
         ${fact('Ukuran', nameOf('ukuran', s.idUkuran))}
+        ${s.remarks ? fact('Remarks', s.remarks) : ''}
         ${idFacts}
         ${fact('Tgl produksi', isoToDMY(s.tglProduksi))}
         <div class="fact"><small>Status PO</small><b>${s.poStatus ? statusPill(s.poStatus) : '-'}</b></div>
@@ -2217,6 +2223,7 @@ function itemRow(it = {}) {
     <label class="f"><span>Deskripsi barang</span><input class="input i-desc" value="${esc(it.deskripsi)}" placeholder="COVERALL FRC… / BENANG…" ${lockQR ? 'readonly' : ''}></label>
     <label class="f"><span>Warna</span><input class="input i-warna" list="dlWarna" value="${esc(it.warna)}" placeholder="Ketik / pilih" autocomplete="off" ${lockQR ? 'readonly' : ''}></label>
     <label class="f"><span>Ukuran</span><input class="input i-size" list="dlUkuran" value="${esc(it.ukuran)}" placeholder="Ketik / pilih" autocomplete="off" ${lockQR ? 'readonly' : ''}></label>
+    <label class="f rmk"><span>Remarks (opsional)</span><input class="input i-rmk" maxlength="60" value="${esc(it.remarks || '')}" placeholder="mis. GW99" autocomplete="off" title="Remarks dari PO klien. Ikut di nama barang: ... SIZE L (GW99)" ${lockQR ? 'readonly' : ''}></label>
     <label class="f q"><span>QTY target</span><input class="input i-qty num" type="text" inputmode="numeric" value="${it.qtyTarget != null && it.qtyTarget !== '' ? esc(String(it.qtyTarget).replace('.', ',')) : ''}" placeholder="0" autocomplete="off"></label>
     <label class="f unit"><span>Satuan</span><select class="input i-unit" title="Satuan ukur (kode Coretax)">${unitOptions(it.satuan)}</select></label>
     <label class="f price"><span>Harga satuan</span><div class="rp"><input class="input i-price num" inputmode="decimal" value="${Number(it.harga) ? esc(fmtPrice(it.harga)) : ''}" placeholder="0" autocomplete="off"></div></label>
@@ -2254,7 +2261,7 @@ function addItemRow(it, focus) {
   if (!it) { // baris baru mewarisi deskripsi, warna, satuan & harga baris terakhir: biasanya hanya ukuran yang berbeda
     const last = $('#formItems .irow:last-child');
     it = last ? { deskripsi: $('.i-desc', last).value, warna: $('.i-warna', last).value, satuan: $('.i-unit', last).value,
-                  harga: parsePrice($('.i-price', last).value) || 0, pakaiQr: $('.i-qr', last).checked } : {};
+                  harga: parsePrice($('.i-price', last).value) || 0, pakaiQr: $('.i-qr', last).checked, remarks: $('.i-rmk', last).value } : {};
   }
   $('#formItems').insertAdjacentHTML('beforeend', itemRow(it));
   syncRowQR($('#formItems .irow:last-child'));
@@ -2335,7 +2342,7 @@ async function startEdit(noPO, btn) {
   setFormJenis(po.jenis || 'PRODUKSI');
   res.items.forEach(it => addItemRow({ deskripsi: it.deskripsi, warna: it.idWarna ? nameOf('warna', it.idWarna) : '', ukuran: it.idUkuran ? nameOf('ukuran', it.idUkuran) : '',
                                        qtyTarget: it.qtyTarget, qtyScanned: it.qtyScanned, qtyKirim: it.qtyKirim, pakaiQr: it.pakaiQr !== false,
-                                       harga: it.harga, satuan: it.satuan }));
+                                       harga: it.harga, satuan: it.satuan, remarks: it.remarks || '' }));
   if (!res.items.length) addItemRow({});
   go('form');
 }
@@ -2361,15 +2368,17 @@ function collectForm() {
       why = qr ? 'QTY barang ber-QR harus bilangan bulat.' : 'QTY tidak valid (boleh desimal, maks. 2 angka di belakang koma).';
     need(price, Number.isFinite(h) && h >= 0);
     const item = { deskripsi: desc.value.trim(), idWarna: warna.value.trim() ? idOf('warna', warna.value) : '', idUkuran: size.value.trim() ? idOf('ukuran', size.value) : '',
-                   qtyTarget: Number.isFinite(q) ? String(q) : '', pakaiQr: qr, satuan: $('.i-unit', row).value, harga: Number.isFinite(h) ? h : 0 };
-    const key = [item.deskripsi, item.idWarna, item.idUkuran].join('|').toLowerCase();
-    if (seen.has(key) && item.deskripsi) { dup = true; need(size, false); }
+                   qtyTarget: Number.isFinite(q) ? String(q) : '', pakaiQr: qr, satuan: $('.i-unit', row).value, harga: Number.isFinite(h) ? h : 0,
+                   remarks: $('.i-rmk', row).value.trim() };
+    // v0.10.0: baris dengan deskripsi, warna & ukuran sama boleh asalkan remarks-nya berbeda (mis. Size M GW99 dan Size M GW16)
+    const key = [item.deskripsi, item.idWarna, item.idUkuran, item.remarks].join('|').toLowerCase();
+    if (seen.has(key) && item.deskripsi) { dup = true; need(size, false); need($('.i-rmk', row), false); }
     seen.add(key);
     return item;
   });
   if (firstBad) {
     firstBad.focus(); firstBad.scrollIntoView({ block: 'center', behavior: 'smooth' });
-    throw new Error(dup ? 'Ada baris item duplikat (deskripsi, warna, dan ukuran sama).' : why || 'Lengkapi kolom yang ditandai merah.');
+    throw new Error(dup ? 'Ada baris item duplikat (deskripsi, warna, ukuran, dan remarks sama). Gabungkan QTY-nya, atau bedakan remarks-nya.' : why || 'Lengkapi kolom yang ditandai merah.');
   }
   if (jenis === 'CAMPUR' && (items.every(i => i.pakaiQr) || items.every(i => !i.pakaiQr)))
     throw new Error('PO Campur harus berisi barang ber-QR dan barang tanpa QR. Bila semuanya sama, pilih jenis Produksi atau Tanpa QR.');

@@ -12,7 +12,10 @@
   const ui = { rows: [], poItems: [], po: '', q: '', sel: new Set(), targets: null, log: null };
   const AKSI = { spek: 'Ubah spesifikasi', pindah: 'Pindah PO', hapus: 'Hapus scan' };
   const dmyTs = s => { const m = /^(\d{4})-(\d{2})-(\d{2}) (\d{2}:\d{2})/.exec(s || ''); return m ? `${m[3]}/${m[2]}/${m[1]} ${m[4]}` : (s || ''); };
-  const spec = x => `${x.deskripsi} · ${x.warna} · ${x.ukuran}`;
+  const spec = x => `${x.deskripsi} · ${x.warna} · ${x.ukuran}${x.remarks ? ' · ' + x.remarks : ''}`;
+  // v0.10.0: baris PO dibedakan juga oleh remarks
+  const lineKey = x => [x.deskripsi, x.idWarna, x.idUkuran, x.remarks || ''].join('|');
+  const rmk = r => r ? ` <span class="rmk-tag">${esc(r)}</span>` : '';
 
   /* ---------- cari ---------- */
   async function loadTargets() {
@@ -51,7 +54,7 @@
         <th>Kode produk</th><th>PO</th><th>Deskripsi</th><th>Warna</th><th>Ukuran</th><th>Di-scan</th><th>Status</th></tr></thead><tbody>
       ${rows.map(r => `<tr>
         <td><input type="checkbox" data-kc="${esc(r.itemCode)}" ${ui.sel.has(r.itemCode) ? 'checked' : ''} ${r.noDN ? 'disabled' : ''} aria-label="Pilih ${esc(r.itemCode)}"></td>
-        <td class="mono">${esc(r.itemCode)}</td><td class="mono">${esc(r.noPO)}</td><td>${esc(r.deskripsi)}</td><td>${esc(r.warna)}</td><td><b>${esc(r.ukuran)}</b></td>
+        <td class="mono">${esc(r.itemCode)}</td><td class="mono">${esc(r.noPO)}</td><td>${esc(r.deskripsi)}</td><td>${esc(r.warna)}</td><td><b>${esc(r.ukuran)}</b>${rmk(r.remarks)}</td>
         <td>${esc(dmyTs(r.waktu))}<br><small class="muted">${esc(r.operator)}</small></td>
         <td>${r.noDN ? `<span class="tag warn" title="Batalkan Surat Jalan dulu untuk mengoreksi">Di ${esc(r.noDN)}</span>` : r.poStatus === 'Exported' ? '<span class="tag warn">PO sudah export</span>' : '<span class="tag">Bisa dikoreksi</span>'}</td>
       </tr>`).join('')}</tbody></table></div>`;
@@ -103,9 +106,9 @@
   };
   const reasonField = `<label class="f"><span>Alasan koreksi *</span><input class="input" id="kAlasan" placeholder="mis. operator salah pilih ukuran saat scan" autocomplete="off"></label>`;
   const lineOptions = (items, curKey) => items.map((x, i) => {
-    const key = [x.deskripsi, x.idWarna, x.idUkuran].join('|');
+    const key = lineKey(x);
     return `<label class="opt" style="position:relative"><input type="radio" name="kLine" value="${i}" ${key === curKey ? 'disabled' : ''}>
-      <span class="size">${esc(x.ukuran)}</span><span class="opt-t"><b>${esc(x.warna)}</b><small>${esc(x.deskripsi)}</small></span>
+      <span class="size">${esc(x.ukuran)}</span><span class="opt-t"><b>${esc(x.warna)}${rmk(x.remarks)}</b><small>${esc(x.deskripsi)}</small></span>
       <span class="opt-r"><b>${fmt(Math.max(0, x.sisa))}</b><small>sisa kuota</small></span></label>`;
   }).join('');
 
@@ -120,7 +123,7 @@
       items = r.poItems;
     }
     if (aksi === 'pindah') { try { targets = await loadTargets(); } catch (e) { return toast(e.message, 'bad'); } }
-    const curKey = new Set(s.map(r => [r.deskripsi, r.idWarna, r.idUkuran].join('|'))).size === 1 ? [s[0].deskripsi, s[0].idWarna, s[0].idUkuran].join('|') : '';
+    const curKey = new Set(s.map(lineKey)).size === 1 ? lineKey(s[0]) : '';
     const res = await modal({
       title: AKSI[aksi], icon: aksi === 'hapus' ? 'fa-trash' : aksi === 'pindah' ? 'fa-right-left' : 'fa-pen-to-square',
       tone: aksi === 'hapus' ? 'bad' : '', danger: aksi === 'hapus', wide: aksi !== 'hapus', sticky: true,
@@ -149,11 +152,11 @@
           if (!p) throw new Error('Pilih PO tujuan.');
           if (!pick) throw new Error('Pilih spesifikasi tujuan di PO tersebut.');
           const x = p.items[+pick.value];
-          return Object.assign(body, { noPO: p.noPO, deskripsi: x.deskripsi, idWarna: x.idWarna, idUkuran: x.idUkuran });
+          return Object.assign(body, { noPO: p.noPO, deskripsi: x.deskripsi, idWarna: x.idWarna, idUkuran: x.idUkuran, remarks: x.remarks || '' });
         }
         if (!pick) throw new Error('Pilih spesifikasi yang benar.');
         const x = items[+pick.value];
-        return Object.assign(body, { deskripsi: x.deskripsi, idWarna: x.idWarna, idUkuran: x.idUkuran });
+        return Object.assign(body, { deskripsi: x.deskripsi, idWarna: x.idWarna, idUkuran: x.idUkuran, remarks: x.remarks || '' });
       },
       action: body => api('scanFix', body)
     });
