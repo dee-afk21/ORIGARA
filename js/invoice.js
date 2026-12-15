@@ -59,12 +59,15 @@
       else if (v.status === 'Diproses') tags.push(`<span class="tag ok">→ ${esc(v.diprosesKe)}</span>`);
       if (v.noFaktur) tags.push(`<span class="tag">Faktur ${esc(v.noFaktur)}</span>`);
       if (v.xml) tags.push('<span class="tag">XML ✓</span>');
+      if (v.diubahOleh) tags.push(`<span class="tag" title="Diedit oleh ${esc(v.diubahOleh)}"><i class="fa-solid fa-pen"></i> Diedit</span>`);
+      if (v.status !== 'Batal' && Number(v.total) === 0) tags.push('<span class="tag warn">Harga 0 — perlu diedit</span>');
       return `<div class="li" data-inv="${esc(v.no)}" data-jenis="${v.jenis}">
         <div class="t"><b class="mono">${esc(v.no)}</b>
           <small>${esc(kindLabel(v))} · ${esc(dmy(v.tanggal))} · PO ${esc(v.noPO)} · ${esc(v.pelanggan)}${v.noDN.length ? ' · ' + esc(v.noDN.join(', ')) : ''}</small>
           <div class="tags" style="margin-top:4px"><span class="tag ok" style="font-weight:800">${rupiah(v.total)}</span>${tags.join('')}</div></div>
         <div class="acts" style="flex-wrap:wrap;justify-content:flex-end">
           <button class="btn sm" data-iact="print" title="Cetak / PDF"><i class="fa-solid fa-print"></i></button>
+          ${buat && v.bisaEdit ? '<button class="btn sm" data-iact="edit" title="Edit (nomor tetap)" aria-label="Edit"><i class="fa-solid fa-pen"></i></button>' : ''}
           ${buat && v.jenis === 'PROFORMA' && v.status === 'Terbit' ? '<button class="btn sm t-ok" data-iact="convert" title="Sudah dibayar: terbitkan invoice"><i class="fa-solid fa-file-circle-check"></i> Terbitkan</button>' : ''}
           ${v.jenis === 'PELUNASAN' && v.status !== 'Batal' ? '<button class="btn sm" data-iact="info" title="Data untuk Coretax"><i class="fa-solid fa-receipt"></i> Coretax</button>' : ''}
           ${buat && v.jenis !== 'PROFORMA' && v.status !== 'Batal' ? '<button class="btn sm" data-iact="faktur" title="Isi nomor faktur pajak"><i class="fa-solid fa-hashtag"></i></button>' : ''}
@@ -234,6 +237,87 @@
       html: '<button type="button" class="btn primary block" data-p><i class="fa-solid fa-print"></i> Cetak / Simpan PDF</button>',
       onOpen: (d, finish) => { $('[data-p]', d).onclick = () => { printInv(res.no); finish(null); }; }
     });
+  }
+
+  /* =====================================================================
+     v0.10.1: EDIT DOKUMEN YANG SUDAH TERBIT (nomor tetap)
+     Tanggal (periode nomor sama), Bill To / alamat / Up / catatan, diskon, nama & harga per baris.
+     Jumlah barang tetap (mengikuti Surat Jalan / PO). Tombol "Pakai harga PO" mengambil harga terbaru di PO.
+     ===================================================================== */
+  async function editInv(no) {
+    const r = await run(null, () => api('invEditPrepare', no));
+    if (!r) return;
+    const isDp = r.jenis === 'DP' || (r.jenis === 'PROFORMA' && r.untuk === 'DP');
+    const hpo = r.hargaPO || [];
+    const anyPO = hpo.some((h, i) => h != null && Number(h) !== Number(r.lines[i].harga));
+    let timer = 0, seq = 0, ok = true;
+    const res = await modal({
+      title: `Edit ${no}`, text: `${kindLabel(r)} · PO ${r.noPO} · ${r.pelanggan} — nomor tetap sama`, icon: 'fa-pen', wide: true, sticky: true, noEnter: true,
+      confirmText: 'Simpan perubahan',
+      html: `
+        ${r.xml ? '<div class="note"><b>Dokumen ini sudah pernah diekspor ke XML Coretax.</b> Setelah disimpan, tanda XML ✓ hilang dan XML perlu diekspor ulang.</div>' : ''}
+        <div class="f2">
+          <div class="f"><span>Tanggal dokumen *</span>${dateField('eTgl', dmy(r.tanggal))}</div>
+          ${isDp ? '' : `<label class="f"><span>Diskon (Rp)</span><div class="rp"><input class="input num" id="eDiskon" inputmode="decimal" value="${Number(r.diskon) ? esc(fmtPrice(r.diskon)) : ''}" placeholder="0"></div></label>`}
+        </div>
+        <div class="sub-h">Barang ${anyPO ? '<button type="button" class="btn sm" id="eUsePO"><i class="fa-solid fa-arrows-rotate"></i> Pakai harga PO</button>' : ''}</div>
+        <div class="list" style="padding:0">${r.lines.map((l, i) => `
+          <div class="li" style="display:grid;grid-template-columns:minmax(0,1fr) 150px;gap:6px;align-items:start">
+            <div style="display:grid;gap:4px;min-width:0"><input class="input e-nm" value="${esc(l.nama)}" aria-label="Nama barang baris ${i + 1}">
+              <small class="hint">${rp2(l.qty)} ${esc(uom(l.satuan))}${hpo[i] != null ? ` · harga di PO ${rupiah(hpo[i])}` : ''}</small></div>
+            <div class="rp"><input class="input num e-hrg" inputmode="decimal" value="${esc(fmtPrice(l.harga))}" aria-label="${isDp ? 'Nominal uang muka' : 'Harga satuan'} baris ${i + 1}"></div>
+          </div>`).join('')}</div>
+        ${isDp ? '<p class="hint">Uang muka: ubah nominalnya di kolom harga. Persentase dihitung ulang otomatis dari nilai PO.</p>' : ''}
+        <div id="ePrev" class="hint"></div>
+        <div class="sub-h">Ditagihkan kepada</div>
+        <div class="f2">
+          <label class="f w2"><span>Bill To</span><input class="input" id="eBill" value="${esc(r.billNama)}"></label>
+          <label class="f w2"><span>Alamat penagihan</span><textarea class="input" id="eAlamat" rows="2">${esc(r.billAlamat)}</textarea></label>
+          <label class="f"><span>Up</span><input class="input" id="eUp" value="${esc(r.up)}"></label>
+          <label class="f"><span>Catatan (tampil di dokumen)</span><input class="input" id="eCat" value="${esc(r.catatan)}"></label>
+        </div>`,
+      onOpen: d => {
+        const body = () => ({ no, tanggal: $('#eTgl', d).value.trim(),
+          diskon: $('#eDiskon', d) ? String(parsePrice($('#eDiskon', d).value) || '') : '',
+          nama: $$('.e-nm', d).map(i => i.value.trim()),
+          harga: $$('.e-hrg', d).map(i => { const h = parsePrice(i.value); return Number.isFinite(h) ? String(h) : 'x'; }) });
+        const refresh = () => {
+          clearTimeout(timer);
+          timer = setTimeout(async () => {
+            const b = body(), my = ++seq;
+            if (!validDMY(b.tanggal) || b.harga.includes('x')) { ok = false; $('#ePrev', d).className = 'note'; $('#ePrev', d).textContent = 'Periksa tanggal dan harga.'; return; }
+            try {
+              const dr = await api('invEditDraft', b);
+              if (my !== seq) return;
+              ok = true; $('#ePrev', d).className = '';
+              $('#ePrev', d).innerHTML = `<div class="kv" style="justify-content:flex-end">
+                <span>Subtotal <b>${rupiah(dr.subtotal)}</b></span>${Number(dr.diskon) ? `<span>Diskon <b>${rupiah(dr.diskon)}</b></span>` : ''}
+                ${Number(dr.potongDp) ? `<span>Uang muka dipotong <b>${rupiah(dr.potongDp)}</b></span>` : ''}
+                <span>DPP <b>${rupiah(dr.dpp)}</b></span><span>DPP nilai lain <b>${rupiah(dr.dppLain)}</b></span>
+                <span>PPN ${esc(dr.tarifPpn)}% <b>${rupiah(dr.ppn)}</b></span><span>Total <b>${rupiah(dr.total)}</b></span>
+                ${Number(r.total) !== Number(dr.total) ? `<span class="muted">sebelumnya ${rupiah(r.total)}</span>` : ''}</div>`;
+            } catch (e) { if (my === seq) { ok = false; $('#ePrev', d).className = 'note'; $('#ePrev', d).textContent = e.message; } }
+          }, 300);
+        };
+        const use = $('#eUsePO', d);
+        if (use) use.onclick = () => { $$('.e-hrg', d).forEach((i, n) => { if (hpo[n] != null) i.value = fmtPrice(hpo[n]); }); refresh(); };
+        d.addEventListener('input', e => { if (e.target.matches('.e-hrg, #eDiskon, #eTgl, .e-nm')) refresh(); });
+        d.addEventListener('change', e => { if (e.target.id === 'eTgl' || e.target.classList.contains('date-native')) refresh(); });
+        refresh();
+      },
+      collect: d => {
+        if (!validDMY($('#eTgl', d).value.trim())) { $('#eTgl', d).classList.add('invalid'); throw new Error('Tanggal tidak valid. Format: DD/MM/YYYY.'); }
+        const harga = $$('.e-hrg', d).map(i => { const h = parsePrice(i.value); if (!Number.isFinite(h) || h < 0) { i.classList.add('invalid'); throw new Error('Harga tidak valid.'); } return String(h); });
+        if (!ok) throw new Error($('#ePrev', d).textContent || 'Periksa isian.');
+        return { no, tanggal: $('#eTgl', d).value.trim(), diskon: $('#eDiskon', d) ? String(parsePrice($('#eDiskon', d).value) || '') : '',
+                 nama: $$('.e-nm', d).map(i => i.value.trim()), harga,
+                 billNama: $('#eBill', d).value.trim(), billAlamat: $('#eAlamat', d).value.trim(), up: $('#eUp', d).value.trim(), catatan: $('#eCat', d).value.trim() };
+      },
+      action: b => api('updateInvoice', b)
+    });
+    if (!res) return;
+    toast(res.message, 'ok');
+    loadInv();
   }
 
   /** Proforma sudah dibayar -> terbitkan Invoice / Invoice DP / Invoice Pelunasan dengan tanggal pembayaran. */
@@ -507,7 +591,7 @@
     $('#invList').onclick = e => {
       const b = e.target.closest('[data-iact]'); if (!b) return;
       const no = b.closest('[data-inv]').dataset.inv;
-      ({ print: printInv, convert, faktur: setFaktur, batal: cancelInv, hapus: deleteInv, info: coretaxInfo })[b.dataset.iact](no);
+      ({ print: printInv, edit: editInv, convert, faktur: setFaktur, batal: cancelInv, hapus: deleteInv, info: coretaxInfo })[b.dataset.iact](no);
     };
   }
 

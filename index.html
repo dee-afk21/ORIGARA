@@ -334,6 +334,11 @@
     .item { background: var(--surface); border: 1px solid var(--line); border-radius: 14px; padding: 14px; display: grid; gap: 12px; transition: transform .2s var(--ease), border-color .2s, box-shadow .2s; }
     .item:hover { transform: translateY(-2px); box-shadow: var(--shadow); }
     .item[data-ilist] { cursor: pointer; }
+    /* v0.10.1: status pengiriman di Daftar PO */
+    .c-status { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+    .kirim-tag { display: inline-flex; gap: 5px; align-items: center; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 99px; white-space: nowrap; }
+    .kirim-tag.part { background: var(--info-soft); color: var(--info); }
+    .kirim-tag.full { background: var(--ok-soft); color: var(--ok); }
     /* v0.10.0: label remarks baris PO (mis. GW99) */
     .rmk-tag { display: inline-block; margin-left: 6px; padding: 0 7px; border-radius: 99px; background: var(--gold); color: #3b2a00;
                font-size: 11px; font-weight: 800; letter-spacing: .02em; line-height: 18px; vertical-align: middle; }
@@ -1073,7 +1078,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.10.0';
+const APP_VERSION = '0.10.1';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -2084,11 +2089,15 @@ function renderPOList() {
     stat('fa-circle-check', fmt(count('Completed') + count('Exported')), 'Selesai / exported') +
     stat('fa-boxes-stacked', `${qtyText(scanned)} <small>/ ${qtyText(target)}</small>`, 'Progres (scan / kirim)');
 
-  const filters = [['all', 'Semua', list.length], ['Pending', 'Pending', count('Pending')], ['In Progress', 'In Progress', count('In Progress')], ['Completed', 'Completed', count('Completed')], ['Exported', 'Exported', count('Exported')]];
+  // v0.10.1: status pengiriman (dari Surat Jalan aktif), terpisah dari status scan
+  const kirimOf = p => { const k = Number(p.totalKirim) || 0, t = Number(p.totalTarget) || 0; return k <= 0 ? 'belum' : k < t ? 'sebagian' : 'semua'; };
+  const countK = s => list.filter(p => kirimOf(p) === s).length;
+  const filters = [['all', 'Semua', list.length], ['Pending', 'Pending', count('Pending')], ['In Progress', 'In Progress', count('In Progress')], ['Completed', 'Completed', count('Completed')], ['Exported', 'Exported', count('Exported')],
+                   ['k:sebagian', 'Dikirim sebagian', countK('sebagian')], ['k:semua', 'Terkirim semua', countK('semua')]];
   $('#poFilters').innerHTML = filters.map(f => `<button type="button" class="chip ${state.poFilter === f[0] ? 'on' : ''}" data-filter="${f[0]}">${f[1]}<span>${f[2]}</span></button>`).join('');
 
   const q = state.poQuery.toLowerCase();
-  const rows = list.filter(p => (state.poFilter === 'all' || p.status === state.poFilter) &&
+  const rows = list.filter(p => (state.poFilter === 'all' || p.status === state.poFilter || state.poFilter === 'k:' + kirimOf(p)) &&
     (!q || [p.noPO, p.mop, nameOf('pelanggan', p.idPelanggan)].join(' ').toLowerCase().includes(q)));
 
   if (!rows.length) {
@@ -2107,7 +2116,9 @@ function renderPOList() {
         <div class="c-mop" data-l="MOP">${noQR ? '<span class="muted">–</span>' : esc(p.mop)}</div>
         <div class="c-d2 num" data-l="Produksi">${noQR ? '<span class="muted">–</span>' : esc(isoToDMY(p.tglProduksi))}</div>
         <div class="c-prog"><div class="bar ${p.percent >= 100 ? 'full' : ''}"><i style="width:${p.percent}%"></i></div><small>${qtyText(p.totalScanned)} / ${qtyText(p.totalTarget)} ${unitLbl} · ${p.percent}%${Number(p.nilai) > 0 ? ' · ' + rupiah(p.nilai) : ''}</small></div>
-        <div class="c-status">${statusPill(p.status)}</div>
+        <div class="c-status">${statusPill(p.status)}${kirimOf(p) === 'sebagian'
+          ? `<span class="kirim-tag part" title="Dikirim sebagian: ${qtyText(p.totalKirim)} dari ${qtyText(p.totalTarget)} sudah dikirim dengan Surat Jalan"><i class="fa-solid fa-truck-fast"></i> Kirim ${qtyText(p.totalKirim)}/${qtyText(p.totalTarget)}</span>`
+          : kirimOf(p) === 'semua' ? `<span class="kirim-tag full" title="Semua barang sudah dikirim"><i class="fa-solid fa-truck"></i> Terkirim</span>` : ''}</div>
         <div class="c-act">
           ${can('po.ubah') ? '<button class="btn sm icon" data-act="edit" title="Edit PO" aria-label="Edit PO"><i class="fa-solid fa-pen"></i></button>' : ''}
           ${can('po.export') && !noQR ? '<button class="btn sm icon t-ok" data-act="export" title="Export XLSX" aria-label="Export XLSX"><i class="fa-solid fa-file-excel"></i></button>' : ''}
