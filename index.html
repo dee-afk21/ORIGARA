@@ -371,7 +371,7 @@
     .chip span { opacity: .6; margin-left: 4px; font-variant-numeric: tabular-nums; }
     .chip.on { background: var(--ink); color: var(--bg); border-color: var(--ink); }
     .table { padding: 6px; }
-    .tr { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.2fr) 88px minmax(0, 1fr) 88px minmax(0, 1.1fr) 108px 118px; gap: 12px; align-items: center; padding: 13px 14px; border-radius: 11px; font-size: 14px; }
+    .tr { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1.2fr) 88px minmax(0, 1fr) 88px minmax(0, 1.1fr) 128px 84px; gap: 12px; align-items: center; padding: 13px 14px; border-radius: 11px; font-size: 14px; }
     .tr.th { font-size: 11.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .06em; color: var(--ink-3); padding-top: 10px; padding-bottom: 10px; }
     .tr:not(.th) { border-top: 1px solid var(--line); transition: background .15s; }
     .tr:not(.th):hover { background: var(--surface-2); }
@@ -381,6 +381,15 @@
     .c-po small { display: none; color: var(--ink-2); }
     .c-prog small { color: var(--ink-3); font-size: 12px; font-variant-numeric: tabular-nums; display: block; margin-top: 5px; }
     .c-act { display: flex; gap: 6px; justify-content: flex-end; }
+    /* v0.10.2: menu tombol "Aksi" di Daftar PO */
+    .act-menu { position: fixed; z-index: 60; min-width: 230px; padding: 6px; border-radius: 12px; background: var(--surface); border: 1px solid var(--line);
+                box-shadow: var(--shadow-lg); display: grid; gap: 2px; animation: rise .15s var(--ease); }
+    .act-menu small { padding: 6px 10px 4px; color: var(--ink-3); font-size: 11.5px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; overflow-wrap: anywhere; }
+    .act-menu button { display: flex; gap: 10px; align-items: center; padding: 10px; border: 0; border-radius: 8px; background: none; color: var(--ink);
+                       font: inherit; font-size: 14px; font-weight: 600; text-align: left; cursor: pointer; }
+    .act-menu button i { width: 18px; text-align: center; color: var(--ink-2); }
+    .act-menu button:hover, .act-menu button:focus-visible { background: var(--surface-2); outline: none; }
+    .act-menu button.t-bad, .act-menu button.t-bad i { color: var(--bad); }
 
     /* ============ FORM PO ============ */
     .form-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
@@ -1078,7 +1087,7 @@
 /* KONFIGURASI server ada di js/config.js (dipakai juga oleh verifikasi.html). */
 const CONFIG = window.COA_CONFIG || { SUPABASE_URL: '', SUPABASE_KEY: '', API_URL: '', SCAN_QUEUE: 3 };
 // Naikkan setiap kali file ini diubah; tampil di halaman login dan dialog Keluar.
-const APP_VERSION = '0.10.1';
+const APP_VERSION = '0.10.2';
 const LIB = {
   qr: 'https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js',
   xlsx: 'https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js'
@@ -2120,13 +2129,37 @@ function renderPOList() {
           ? `<span class="kirim-tag part" title="Dikirim sebagian: ${qtyText(p.totalKirim)} dari ${qtyText(p.totalTarget)} sudah dikirim dengan Surat Jalan"><i class="fa-solid fa-truck-fast"></i> Kirim ${qtyText(p.totalKirim)}/${qtyText(p.totalTarget)}</span>`
           : kirimOf(p) === 'semua' ? `<span class="kirim-tag full" title="Semua barang sudah dikirim"><i class="fa-solid fa-truck"></i> Terkirim</span>` : ''}</div>
         <div class="c-act">
-          ${can('po.ubah') ? '<button class="btn sm icon" data-act="edit" title="Edit PO" aria-label="Edit PO"><i class="fa-solid fa-pen"></i></button>' : ''}
-          ${can('po.export') && !noQR ? '<button class="btn sm icon t-ok" data-act="export" title="Export XLSX" aria-label="Export XLSX"><i class="fa-solid fa-file-excel"></i></button>' : ''}
-          ${can('po.export') && p.status === 'Exported' ? '<button class="btn sm icon" data-act="unlock" title="Buka kunci (muncul lagi di Scanner)" aria-label="Buka kunci PO"><i class="fa-solid fa-lock-open"></i></button>' : ''}
-          ${can('po.hapus') ? '<button class="btn sm icon t-bad" data-act="del" title="Hapus PO" aria-label="Hapus PO"><i class="fa-solid fa-trash"></i></button>' : ''}
+          ${poActions(p).length ? `<button class="btn sm" data-act="menu" aria-haspopup="menu" aria-label="Aksi PO ${esc(p.noPO)}"><i class="fa-solid fa-ellipsis-vertical"></i> Aksi</button>` : ''}
         </div>
       </div>`;
     }).join('');
+}
+
+/* v0.10.2: aksi per PO dikumpulkan dalam satu tombol "Aksi" (menu kecil), supaya tabel ringkas. */
+function poActions(p) {
+  const a = [];
+  if (can('po.ubah')) a.push(['edit', 'fa-pen', 'Edit PO']);
+  if (can('po.export') && p.jenis !== 'TANPA_QR') a.push(['export', 'fa-file-excel', 'Export Excel']);
+  if (can('po.export') && p.status === 'Exported') a.push(['unlock', 'fa-lock-open', 'Buka kunci (muncul lagi di Scanner)']);
+  if (can('po.hapus')) a.push(['del', 'fa-trash', 'Hapus PO', 'bad']);
+  return a;
+}
+function closeActMenu() { const m = $('#actMenu'); if (m) m.remove(); }
+function openActMenu(btn, noPO) {
+  const open = $('#actMenu');
+  closeActMenu();
+  if (open && open.dataset.po === noPO) return;            // tombol yang sama ditekan lagi = tutup
+  const p = (state.poList || []).find(x => x.noPO === noPO); if (!p) return;
+  const m = document.createElement('div');
+  m.id = 'actMenu'; m.className = 'act-menu'; m.dataset.po = noPO; m.setAttribute('role', 'menu');
+  m.innerHTML = `<small>${esc(noPO)}</small>` + poActions(p).map(([act, icon, label, tone]) =>
+    `<button type="button" role="menuitem" data-act="${act}" class="${tone ? 't-' + tone : ''}"><i class="fa-solid ${icon}"></i>${esc(label)}</button>`).join('');
+  document.body.appendChild(m);
+  const r = btn.getBoundingClientRect(), h = m.offsetHeight, w = m.offsetWidth;
+  const bar = $('#tabbar'), bottom = bar && bar.offsetParent ? bar.getBoundingClientRect().top : innerHeight;   // HP: jangan tertutup bar menu bawah
+  m.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
+  m.style.top = (r.bottom + h + 8 > bottom ? Math.max(8, r.top - h - 6) : r.bottom + 6) + 'px';   // muat ke atas bila mepet bawah
+  $('button', m).focus();
 }
 
 async function deletePO(noPO) {
@@ -2592,6 +2625,10 @@ function bind() {
   // Header atas diberi garis tipis begitu halaman digulir.
   const onScroll = () => document.body.classList.toggle('scrolled', window.scrollY > 4);
   window.addEventListener('scroll', onScroll, { passive: true }); onScroll();
+  // menu "Aksi" Daftar PO memakai posisi tetap: tutup bila halaman digulir / diubah ukurannya / Esc
+  window.addEventListener('scroll', closeActMenu, { passive: true, capture: true });
+  window.addEventListener('resize', closeActMenu);
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#actMenu')) { closeActMenu(); e.stopPropagation(); } }, true);
   document.addEventListener('click', e => {
     const t = e.target;
     let el;
@@ -2602,8 +2639,11 @@ function bind() {
     if (t.closest('[data-logout]')) return logout();
     if ((el = t.closest('[data-undo]'))) return undoScan(+el.dataset.undo);
     if ((el = t.closest('[data-filter]'))) { state.poFilter = el.dataset.filter; return renderPOList(); }
+    if (!t.closest('#actMenu, [data-act="menu"]')) closeActMenu();   // klik di luar menu aksi = tutup
     if ((el = t.closest('[data-act]'))) {
       const noPO = el.closest('[data-po]').dataset.po;
+      if (el.dataset.act === 'menu') return openActMenu(el, noPO);
+      closeActMenu();
       if (el.dataset.act === 'edit') return startEdit(noPO, el);
       if (el.dataset.act === 'del') return deletePO(noPO);
       if (el.dataset.act === 'export') return exportPO(noPO);
